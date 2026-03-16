@@ -1,0 +1,90 @@
+from uuid import UUID
+
+import sqlalchemy as sa
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.deps import get_db
+from src.api.schemas.common import PaginatedResponse
+from src.api.schemas.company import CompanyCreate, CompanyResponse, CompanyUpdate
+from src.models.company import Company
+
+router = APIRouter(prefix="/api/v1/companies", tags=["companies"])
+
+
+@router.post("", response_model=CompanyResponse, status_code=201)
+async def create_company(
+    payload: CompanyCreate,
+    db: AsyncSession = Depends(get_db),
+) -> Company:
+    company = Company(**payload.model_dump())
+    db.add(company)
+    await db.flush()
+    await db.refresh(company)
+    return company
+
+
+@router.get("", response_model=PaginatedResponse[CompanyResponse])
+async def list_companies(
+    cursor: str | None = None,
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    query = (
+        select(Company)
+        .where(Company.deleted_at.is_(None))
+        .order_by(Company.created_at.desc(), Company.id.desc())
+    )
+
+    if cursor is not None:
+        cursor_company = await db.get(Company, UUID(cursor))
+        if cursor_company:
+            query = query.where(
+                sa.tuple_(Company.created_at, Company.id)
+                < sa.tuple_(cursor_company.created_at, cursor_company.id)
+            )
+
+    query = query.limit(limit + 1)
+    result = await db.execute(query)
+    companies = list(result.scalars().all())
+
+    next_cursor = None
+    if len(companies) > limit:
+        companies = companies[:limit]
+        next_cursor = str(companies[-1].id)
+
+    count_query = select(func.count()).select_from(Company).where(Company.deleted_at.is_(None))
+    total = (await db.execute(count_query)).scalar()
+
+    return {"items": companies, "next_cursor": next_cursor, "total": total}
+
+
+@router.get("/{company_id}", response_model=CompanyResponse)
+async def get_company(
+    company_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> Company:
+    company = await db.get(Company, company_id)
+    if company is None or company.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Company not found")
+    return company
+
+
+@router.patch("/{company_id}", response_model=CompanyResponse)
+async def update_company(
+    company_id: UUID,
+    payload: CompanyUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> Company:
+    company = await db.get(Company, company_id)
+    if company is None or company.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Company not found")
+
+    update_data = payload.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
+        setattr(company, field, value)
+
+    await db.flush()
+    await db.refresh(company)
+    return company
