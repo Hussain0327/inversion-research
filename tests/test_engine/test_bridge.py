@@ -70,6 +70,20 @@ class TestBridgeCalculator:
         total = fee + settlement + fx + manual + wc
         assert total == Decimal("1344000.00")
 
+    def test_recurring_vs_total_split(self):
+        m = Decimal("1.0")
+        fee = self.calc.calculate_fee_compression(self.inputs, m)
+        settlement = self.calc.calculate_settlement_reduction(self.inputs, m)
+        fx = self.calc.calculate_fx_spread_savings(self.inputs, m)
+        manual = self.calc.calculate_manual_close_reduction(self.inputs, m)
+        wc = self.calc.calculate_working_capital_release(self.inputs, m)
+
+        recurring = fee + settlement + fx + manual
+        total = recurring + wc
+
+        assert recurring == Decimal("744000.00")
+        assert total == Decimal("1344000.00")
+
     def test_scenario_multipliers(self):
         assert SCENARIO_MULTIPLIERS[ScenarioName.BASE] == Decimal("1.0")
         assert SCENARIO_MULTIPLIERS[ScenarioName.DOWNSIDE] == Decimal("0.5")

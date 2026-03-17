@@ -13,10 +13,16 @@ class Extraction(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "extractions"
 
     chunk_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), sa.ForeignKey("document_chunks.id"), nullable=False, index=True
+        UUID(as_uuid=True),
+        sa.ForeignKey("document_chunks.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     company_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), sa.ForeignKey("companies.id"), nullable=False, index=True
+        UUID(as_uuid=True),
+        sa.ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     field_name: Mapped[str] = mapped_column(sa.String(255), nullable=False)
     field_value: Mapped[dict] = mapped_column(sa.JSON, nullable=False)
@@ -52,6 +58,10 @@ class Extraction(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     company = relationship("Company", back_populates="extractions")
 
     __table_args__ = (
+        sa.CheckConstraint(
+            "confidence >= 0 AND confidence <= 1",
+            name="confidence_range",
+        ),
         sa.Index("ix_extractions_company_id_extraction_kind", "company_id", "extraction_kind"),
         sa.Index("ix_extractions_company_id_field_name", "company_id", "field_name"),
         sa.Index("ix_extractions_validation_status", "validation_status"),

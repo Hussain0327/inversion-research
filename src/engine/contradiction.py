@@ -36,6 +36,28 @@ FINANCIAL_FIELDS = {
     "stated_processing_volume",
 }
 
+RATE_FIELDS = {
+    "effective_fee_rate",
+    "interchange_rate",
+    "fx_spread_current",
+    "stated_fee_rate",
+    "ebitda_margin",
+    "revenue_growth_rate",
+    "stated_growth_rate",
+    "cross_border_percentage",
+}
+
+ABSOLUTE_THRESHOLD = 100.0
+RATE_ABSOLUTE_THRESHOLD = 0.001
+
+
+def _safe_get_value(field_value, default=None):
+    if isinstance(field_value, dict):
+        return field_value.get("value", default)
+    if field_value is None:
+        return default
+    return field_value
+
 
 class ContradictionDetector:
     """Detects mismatches between claims and facts in extractions."""
@@ -143,8 +165,8 @@ class ContradictionDetector:
         field_b: str,
     ) -> dict | None:
         """Compare two extractions and return contradiction info if they conflict."""
-        val_a = ext_a.field_value.get("value")
-        val_b = ext_b.field_value.get("value")
+        val_a = _safe_get_value(ext_a.field_value)
+        val_b = _safe_get_value(ext_b.field_value)
 
         if val_a is None or val_b is None:
             return None
@@ -176,6 +198,13 @@ class ContradictionDetector:
     ) -> dict | None:
         """Compare numeric values and determine severity."""
         if val_b == 0 and val_a == 0:
+            return None
+
+        abs_diff = abs(val_a - val_b)
+        if field_a in RATE_FIELDS or field_b in RATE_FIELDS:
+            if abs_diff < RATE_ABSOLUTE_THRESHOLD:
+                return None
+        elif abs_diff < ABSOLUTE_THRESHOLD:
             return None
 
         # Calculate percentage difference

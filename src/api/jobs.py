@@ -1,11 +1,12 @@
 from uuid import UUID
 
 import sqlalchemy as sa
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_db
+from src.api.pagination import load_cursor_or_400
 from src.api.schemas.common import PaginatedResponse
 from src.api.schemas.job import JobResponse
 from src.models.enums import JobStatus, JobType
@@ -21,7 +22,7 @@ async def list_jobs(
     job_type: JobType | None = None,
     status: JobStatus | None = None,
     cursor: str | None = None,
-    limit: int = 50,
+    limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     query = select(Job).order_by(Job.queued_at.desc(), Job.id.desc())
@@ -32,12 +33,11 @@ async def list_jobs(
         query = query.where(Job.status == status)
 
     if cursor is not None:
-        cursor_job = await db.get(Job, UUID(cursor))
-        if cursor_job:
-            query = query.where(
-                sa.tuple_(Job.queued_at, Job.id)
-                < sa.tuple_(cursor_job.queued_at, cursor_job.id)
-            )
+        cursor_job = await load_cursor_or_400(db, Job, cursor)
+        query = query.where(
+            sa.tuple_(Job.queued_at, Job.id)
+            < sa.tuple_(cursor_job.queued_at, cursor_job.id)
+        )
 
     query = query.limit(limit + 1)
     result = await db.execute(query)

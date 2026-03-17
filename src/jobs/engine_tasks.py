@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import UUID
 
 from src.database import get_sync_session
 from src.jobs.celery_app import celery_app
@@ -15,6 +16,7 @@ logger = get_logger(__name__)
 def recompute_scorecard(self, job_id: str, company_id: str) -> dict:
     """Recompute the thesis-fit scorecard for a company."""
     job = None
+    company_uuid = UUID(company_id)
     with get_sync_session() as session:
         try:
             job = session.get(Job, job_id)
@@ -30,7 +32,7 @@ def recompute_scorecard(self, job_id: str, company_id: str) -> dict:
             from src.engine.screener import ThesisScreener
 
             screener = ThesisScreener()
-            run = screener.compute_scorecard(session, company_id)
+            run = screener.compute_scorecard(session, company_uuid)
             session.commit()
 
             job.status = JobStatus.COMPLETED
@@ -58,7 +60,12 @@ def recompute_scorecard(self, job_id: str, company_id: str) -> dict:
                 job.error_message = str(exc)
                 session.commit()
             logger.error("Scorecard job failed", company_id=company_id, error=str(exc))
-            raise self.retry(exc=exc, countdown=60)
+            if self.request.retries < self.max_retries:
+                raise self.retry(
+                    exc=exc,
+                    countdown=60 * (2 ** self.request.retries),
+                )
+            raise
 
 
 @celery_app.task(
@@ -67,6 +74,7 @@ def recompute_scorecard(self, job_id: str, company_id: str) -> dict:
 def run_contradictions(self, job_id: str, company_id: str) -> dict:
     """Detect contradictions between claims and facts for a company."""
     job = None
+    company_uuid = UUID(company_id)
     with get_sync_session() as session:
         try:
             job = session.get(Job, job_id)
@@ -82,7 +90,7 @@ def run_contradictions(self, job_id: str, company_id: str) -> dict:
             from src.engine.contradiction import ContradictionDetector
 
             detector = ContradictionDetector()
-            contradictions = detector.detect_contradictions(session, company_id)
+            contradictions = detector.detect_contradictions(session, company_uuid)
             session.commit()
 
             job.status = JobStatus.COMPLETED
@@ -112,13 +120,19 @@ def run_contradictions(self, job_id: str, company_id: str) -> dict:
             logger.error(
                 "Contradictions job failed", company_id=company_id, error=str(exc)
             )
-            raise self.retry(exc=exc, countdown=60)
+            if self.request.retries < self.max_retries:
+                raise self.retry(
+                    exc=exc,
+                    countdown=60 * (2 ** self.request.retries),
+                )
+            raise
 
 
 @celery_app.task(name="src.jobs.engine_tasks.run_bridge", bind=True, max_retries=3)
 def run_bridge(self, job_id: str, company_id: str, scenario_name: str, assumptions: dict) -> dict:
     """Compute an EBITDA bridge scenario for a company."""
     job = None
+    company_uuid = UUID(company_id)
     with get_sync_session() as session:
         try:
             job = session.get(Job, job_id)
@@ -167,7 +181,7 @@ def run_bridge(self, job_id: str, company_id: str, scenario_name: str, assumptio
 
             calculator = EbitdaBridgeCalculator()
             scenario = calculator.compute_scenario(
-                session, company_id, scenario_name, inputs
+                session, company_uuid, scenario_name, inputs
             )
             session.commit()
 
@@ -200,4 +214,9 @@ def run_bridge(self, job_id: str, company_id: str, scenario_name: str, assumptio
             logger.error(
                 "Bridge job failed", company_id=company_id, error=str(exc)
             )
-            raise self.retry(exc=exc, countdown=60)
+            if self.request.retries < self.max_retries:
+                raise self.retry(
+                    exc=exc,
+                    countdown=60 * (2 ** self.request.retries),
+                )
+            raise

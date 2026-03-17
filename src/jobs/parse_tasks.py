@@ -1,4 +1,7 @@
 from datetime import UTC, datetime
+from uuid import UUID
+
+from sqlalchemy import select
 
 from src.database import get_sync_session
 from src.jobs.celery_app import celery_app
@@ -13,6 +16,7 @@ logger = get_logger(__name__)
 def parse_document(self, job_id: str, document_id: str) -> dict:
     """Parse a PDF document: download from S3, extract text/tables, create chunks."""
     job = None
+    document_uuid = UUID(document_id)
     with get_sync_session() as session:
         try:
             job = session.get(Job, job_id)
@@ -28,7 +32,7 @@ def parse_document(self, job_id: str, document_id: str) -> dict:
             # Set document to PARSING
             from src.models.document import Document
 
-            document = session.get(Document, document_id)
+            document = session.get(Document, document_uuid)
             if document:
                 document.processing_status = ProcessingStatus.PARSING
                 session.commit()
@@ -38,7 +42,7 @@ def parse_document(self, job_id: str, document_id: str) -> dict:
             # Run the actual PDF processing pipeline
             from src.ingestion.document_processor import process_document
 
-            chunk_count = process_document(session, document_id)
+            chunk_count = process_document(session, document_uuid)
             session.commit()
 
             # Mark job as completed
@@ -47,7 +51,7 @@ def parse_document(self, job_id: str, document_id: str) -> dict:
             session.commit()
 
             # Update document processing status
-            document = session.get(Document, document_id)
+            document = session.get(Document, document_uuid)
             if document:
                 document.processing_status = ProcessingStatus.PARSED
                 session.commit()
@@ -56,16 +60,27 @@ def parse_document(self, job_id: str, document_id: str) -> dict:
             from src.jobs.extraction_tasks import extract_document
             from src.models.enums import JobType
 
-            extract_job = Job(
-                job_type=JobType.EXTRACT_DOCUMENT,
-                target_id=document_id,
-                status=JobStatus.QUEUED,
-                parent_job_id=job_id,
+            extract_job = (
+                session.execute(
+                    select(Job).where(
+                        Job.job_type == JobType.EXTRACT_DOCUMENT,
+                        Job.target_id == document_uuid,
+                        Job.parent_job_id == job.id,
+                    )
+                )
+                .scalars()
+                .first()
             )
-            session.add(extract_job)
-            session.commit()
-
-            extract_document.delay(str(extract_job.id), document_id)
+            if extract_job is None:
+                extract_job = Job(
+                    job_type=JobType.EXTRACT_DOCUMENT,
+                    target_id=document_uuid,
+                    status=JobStatus.QUEUED,
+                    parent_job_id=job.id,
+                )
+                session.add(extract_job)
+                session.commit()
+                extract_document.delay(str(extract_job.id), str(document_uuid))
 
             logger.info(
                 "Parse job completed",
@@ -88,10 +103,15 @@ def parse_document(self, job_id: str, document_id: str) -> dict:
                 if job.status == JobStatus.FAILED:
                     from src.models.document import Document
 
-                    document = session.get(Document, document_id)
+                    document = session.get(Document, document_uuid)
                     if document:
                         document.processing_status = ProcessingStatus.FAILED
                         session.commit()
 
             logger.error("Parse job failed", document_id=document_id, error=str(exc))
-            raise self.retry(exc=exc, countdown=60)
+            if self.request.retries < self.max_retries:
+                raise self.retry(
+                    exc=exc,
+                    countdown=60 * (2 ** self.request.retries),
+                )
+            raise

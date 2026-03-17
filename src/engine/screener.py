@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -36,11 +37,31 @@ CRITERION_FIELDS: dict[str, list[str]] = {
 }
 
 
+@dataclass
+class ScreenerConfig:
+    fee_rate_ceiling: float = 0.05
+    cross_border_ceiling: float = 0.50
+    settlement_days_ceiling: float = 7.0
+
+
+def _safe_get_value(field_value, default=None):
+    if isinstance(field_value, dict):
+        return field_value.get("value", default)
+    if field_value is None:
+        return default
+    return field_value
+
+
 class ThesisScreener:
     """Deterministic thesis-fit scorer. No LLM in the loop."""
 
-    def __init__(self, weights: dict[str, float] | None = None):
+    def __init__(
+        self,
+        weights: dict[str, float] | None = None,
+        config: ScreenerConfig | None = None,
+    ):
         self.weights = weights or DEFAULT_WEIGHTS.copy()
+        self.config = config or ScreenerConfig()
 
     def compute_scorecard(
         self, session: Session, company_id: uuid.UUID
@@ -154,12 +175,12 @@ class ThesisScreener:
         facts = [e for e in fee_exts if e.extraction_kind == ExtractionKind.FACT]
         source = facts if facts else fee_exts
 
-        fee_rate = source[0].field_value.get("value", 0)
+        fee_rate = _safe_get_value(source[0].field_value, 0)
         if not isinstance(fee_rate, (int, float)) or fee_rate <= 0:
             return None, evidence_ids
 
         # Normalize: 0% = 0, 5%+ = 1.0
-        score = min(fee_rate / 0.05, 1.0)
+        score = min(fee_rate / self.config.fee_rate_ceiling, 1.0)
         return score, evidence_ids
 
     def _score_cross_border_exposure(
@@ -171,12 +192,12 @@ class ThesisScreener:
             return None, []
 
         evidence_ids = [e.id for e in exts]
-        value = exts[0].field_value.get("value", 0)
+        value = _safe_get_value(exts[0].field_value, 0)
         if not isinstance(value, (int, float)):
             return None, evidence_ids
 
         # Normalize: 0% = 0, 50%+ = 1.0
-        score = min(value / 0.5, 1.0)
+        score = min(value / self.config.cross_border_ceiling, 1.0)
         return score, evidence_ids
 
     def _score_processor_concentration(
@@ -190,9 +211,9 @@ class ThesisScreener:
         evidence_ids = [e.id for e in name_exts]
         # Count distinct processor names
         unique_names = {
-            e.field_value.get("value", "")
+            _safe_get_value(e.field_value, "")
             for e in name_exts
-            if e.field_value.get("value")
+            if _safe_get_value(e.field_value)
         }
         if not unique_names:
             return None, evidence_ids
@@ -210,12 +231,12 @@ class ThesisScreener:
             return None, []
 
         evidence_ids = [e.id for e in exts]
-        days = exts[0].field_value.get("value", 0)
+        days = _safe_get_value(exts[0].field_value, 0)
         if not isinstance(days, (int, float)) or days <= 0:
             return None, evidence_ids
 
         # Normalize: 0 days = 0, 7+ days = 1.0
-        score = min(days / 7.0, 1.0)
+        score = min(days / self.config.settlement_days_ceiling, 1.0)
         return score, evidence_ids
 
     def _score_reconciliation_burden(
@@ -227,7 +248,7 @@ class ThesisScreener:
             return None, []
 
         evidence_ids = [e.id for e in exts]
-        readiness = str(exts[0].field_value.get("value", "")).lower()
+        readiness = str(_safe_get_value(exts[0].field_value, "")).lower()
 
         # Score inversely: poor readiness = high burden = high thesis fit
         readiness_scores = {
@@ -258,7 +279,7 @@ class ThesisScreener:
         score = 0.5  # base score for having any ERP info
 
         if api_exts:
-            has_api = api_exts[0].field_value.get("value", False)
+            has_api = _safe_get_value(api_exts[0].field_value, False)
             score = 0.8 if has_api else 0.3
 
         return score, evidence_ids

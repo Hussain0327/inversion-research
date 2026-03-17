@@ -6,15 +6,18 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from src.models.base import Base, UUIDPrimaryKeyMixin
+from src.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from src.models.enums import BridgeReviewStatus
 
 
-class BridgeScenario(Base, UUIDPrimaryKeyMixin):
+class BridgeScenario(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "bridge_scenarios"
 
     company_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), sa.ForeignKey("companies.id"), nullable=False, index=True
+        UUID(as_uuid=True),
+        sa.ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     scenario_name: Mapped[str] = mapped_column(sa.String(255), nullable=False)
     assumptions: Mapped[dict] = mapped_column(sa.JSON, nullable=False)
@@ -33,6 +36,9 @@ class BridgeScenario(Base, UUIDPrimaryKeyMixin):
     working_capital_release: Mapped[Decimal] = mapped_column(
         sa.Numeric(precision=18, scale=2), nullable=False, default=Decimal("0")
     )
+    recurring_ebitda_impact: Mapped[Decimal] = mapped_column(
+        sa.Numeric(precision=18, scale=2), nullable=False, default=Decimal("0")
+    )
     total_ebitda_impact: Mapped[Decimal] = mapped_column(
         sa.Numeric(precision=18, scale=2), nullable=False, default=Decimal("0")
     )
@@ -46,7 +52,11 @@ class BridgeScenario(Base, UUIDPrimaryKeyMixin):
         nullable=False,
         default=BridgeReviewStatus.DRAFT,
     )
-    reviewed_by: Mapped[str | None] = mapped_column(sa.String(255), nullable=True)
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        sa.ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     review_notes: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(
         sa.DateTime(timezone=True), nullable=True
@@ -60,7 +70,7 @@ class BridgeScenario(Base, UUIDPrimaryKeyMixin):
     # Relationships
     company = relationship("Company")
     evidence = relationship(
-        "BridgeScenarioEvidence", back_populates="bridge_scenario", lazy="select"
+        "BridgeScenarioEvidence", back_populates="bridge_scenario", lazy="noload"
     )
 
     __table_args__ = (

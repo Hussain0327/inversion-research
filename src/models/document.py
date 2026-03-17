@@ -13,7 +13,10 @@ class Document(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "documents"
 
     company_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), sa.ForeignKey("companies.id"), nullable=False, index=True
+        UUID(as_uuid=True),
+        sa.ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     doc_type: Mapped[DocType] = mapped_column(
         sa.Enum(DocType, native_enum=True, name="doctype",
@@ -43,9 +46,15 @@ class Document(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
 
     # Relationships
     company = relationship("Company", back_populates="documents")
-    chunks = relationship("DocumentChunk", back_populates="document", lazy="select")
+    chunks = relationship("DocumentChunk", back_populates="document", lazy="noload")
 
     __table_args__ = (
         sa.Index("ix_documents_processing_status", "processing_status"),
         sa.Index("ix_documents_company_id_uploaded_at", "company_id", "uploaded_at"),
+        sa.Index(
+            "ix_documents_active",
+            "company_id",
+            "uploaded_at",
+            postgresql_where=sa.text("deleted_at IS NULL"),
+        ),
     )

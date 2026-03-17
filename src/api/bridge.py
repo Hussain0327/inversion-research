@@ -1,11 +1,14 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+import sqlalchemy as sa
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, get_db
+from src.api.pagination import load_cursor_or_400
+from src.api.rate_limit import limiter
 from src.api.schemas.bridge import BridgeReviewCreate, BridgeRunRequest, BridgeScenarioResponse
 from src.api.schemas.common import PaginatedResponse
 from src.api.schemas.job import JobResponse
@@ -19,7 +22,9 @@ router = APIRouter(prefix="/api/v1", tags=["bridge"])
 
 
 @router.post("/companies/{company_id}/bridge", response_model=JobResponse, status_code=201)
+@limiter.limit("10/minute")
 async def run_bridge(
+    request: Request,
     company_id: UUID,
     body: BridgeRunRequest,
     background_tasks: BackgroundTasks,
@@ -59,7 +64,7 @@ async def run_bridge(
 async def list_scenarios(
     company_id: UUID,
     cursor: str | None = None,
-    limit: int = 50,
+    limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     query = (
@@ -69,14 +74,11 @@ async def list_scenarios(
     )
 
     if cursor is not None:
-        cursor_obj = await db.get(BridgeScenario, UUID(cursor))
-        if cursor_obj:
-            import sqlalchemy as sa
-
-            query = query.where(
-                sa.tuple_(BridgeScenario.computed_at, BridgeScenario.id)
-                < sa.tuple_(cursor_obj.computed_at, cursor_obj.id)
-            )
+        cursor_obj = await load_cursor_or_400(db, BridgeScenario, cursor)
+        query = query.where(
+            sa.tuple_(BridgeScenario.computed_at, BridgeScenario.id)
+            < sa.tuple_(cursor_obj.computed_at, cursor_obj.id)
+        )
 
     query = query.limit(limit + 1)
     result = await db.execute(query)
@@ -97,7 +99,11 @@ async def list_scenarios(
     return {"items": items, "next_cursor": next_cursor, "total": total}
 
 
-@router.post("/bridge/{scenario_id}/review", response_model=BridgeScenarioResponse)
+@router.post(
+    "/bridge/{scenario_id}/review",
+    response_model=BridgeScenarioResponse,
+    summary="Review a bridge scenario",
+)
 async def review_bridge(
     scenario_id: UUID,
     body: BridgeReviewCreate,
@@ -110,7 +116,7 @@ async def review_bridge(
 
     scenario.review_status = body.review_status
     scenario.review_notes = body.review_notes
-    scenario.reviewed_by = str(user.id)
+    scenario.reviewed_by = user.id
     scenario.reviewed_at = datetime.now(UTC)
 
     await db.flush()

@@ -1,11 +1,12 @@
 from uuid import UUID
 
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_db
+from src.api.pagination import load_cursor_or_400
 from src.api.schemas.common import PaginatedResponse
 from src.api.schemas.company import CompanyCreate, CompanyResponse, CompanyUpdate
 from src.models.company import Company
@@ -28,7 +29,7 @@ async def create_company(
 @router.get("", response_model=PaginatedResponse[CompanyResponse])
 async def list_companies(
     cursor: str | None = None,
-    limit: int = 50,
+    limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     query = (
@@ -38,12 +39,11 @@ async def list_companies(
     )
 
     if cursor is not None:
-        cursor_company = await db.get(Company, UUID(cursor))
-        if cursor_company:
-            query = query.where(
-                sa.tuple_(Company.created_at, Company.id)
-                < sa.tuple_(cursor_company.created_at, cursor_company.id)
-            )
+        cursor_company = await load_cursor_or_400(db, Company, cursor)
+        query = query.where(
+            sa.tuple_(Company.created_at, Company.id)
+            < sa.tuple_(cursor_company.created_at, cursor_company.id)
+        )
 
     query = query.limit(limit + 1)
     result = await db.execute(query)

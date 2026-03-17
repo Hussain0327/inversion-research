@@ -2,11 +2,12 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, get_db
+from src.api.pagination import load_cursor_or_400
 from src.api.schemas.common import PaginatedResponse
 from src.api.schemas.contradiction import ContradictionResponse, ContradictionReviewCreate
 from src.models.contradiction import Contradiction
@@ -25,7 +26,7 @@ async def list_contradictions(
     severity: ContradictionSeverity | None = None,
     review_status: ContradictionReviewStatus | None = None,
     cursor: str | None = None,
-    limit: int = 50,
+    limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     query = (
@@ -40,12 +41,11 @@ async def list_contradictions(
         query = query.where(Contradiction.review_status == review_status)
 
     if cursor is not None:
-        cursor_obj = await db.get(Contradiction, UUID(cursor))
-        if cursor_obj:
-            query = query.where(
-                sa.tuple_(Contradiction.detected_at, Contradiction.id)
-                < sa.tuple_(cursor_obj.detected_at, cursor_obj.id)
-            )
+        cursor_obj = await load_cursor_or_400(db, Contradiction, cursor)
+        query = query.where(
+            sa.tuple_(Contradiction.detected_at, Contradiction.id)
+            < sa.tuple_(cursor_obj.detected_at, cursor_obj.id)
+        )
 
     query = query.limit(limit + 1)
     result = await db.execute(query)
@@ -73,6 +73,7 @@ async def list_contradictions(
 @router.post(
     "/contradictions/{contradiction_id}/review",
     response_model=ContradictionResponse,
+    summary="Review a contradiction",
 )
 async def review_contradiction(
     contradiction_id: UUID,
@@ -86,7 +87,7 @@ async def review_contradiction(
 
     contradiction.review_status = body.review_status
     contradiction.review_notes = body.review_notes
-    contradiction.reviewed_by = str(user.id)
+    contradiction.reviewed_by = user.id
     contradiction.reviewed_at = datetime.now(UTC)
 
     await db.flush()

@@ -1,22 +1,67 @@
 import json
+import re
+import time
 
 import anthropic
+from anthropic import APIStatusError, APITimeoutError, RateLimitError
 from pydantic import BaseModel
 
 from src.config import settings
 from src.extraction.base import BaseExtractor, ExtractionResult
-from src.extraction.prompts import SYSTEM_PROMPT, USER_PROMPT_TEMPLATE
+from src.extraction.prompts import FIELD_HINTS, SYSTEM_PROMPT, USER_PROMPT_TEMPLATE
 from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
+
+MAX_API_RETRIES = 3
+BACKOFF_BASE = 2.0
+
+
+def _extract_json(text: str) -> str:
+    """Extract JSON content from model output, including fenced responses."""
+    stripped = text.strip()
+    match = re.search(r"```(?:json)?\s*(.*?)```", stripped, re.DOTALL | re.IGNORECASE)
+    if match:
+        return match.group(1).strip()
+    return stripped
 
 
 class ClaudeExtractor(BaseExtractor):
     """Extraction using Anthropic Claude API (sync)."""
 
     def __init__(self, model: str | None = None):
+        if not settings.ANTHROPIC_API_KEY:
+            raise RuntimeError("ANTHROPIC_API_KEY is not configured")
         self._model = model or settings.EXTRACTION_MODEL
         self._client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+
+    def _call_with_retry(self, **kwargs):
+        for attempt in range(MAX_API_RETRIES):
+            try:
+                return self._client.messages.create(**kwargs)
+            except (RateLimitError, APITimeoutError) as exc:
+                if attempt == MAX_API_RETRIES - 1:
+                    raise
+                wait = BACKOFF_BASE ** (attempt + 1)
+                logger.warning(
+                    "Claude API retry",
+                    attempt=attempt + 1,
+                    wait=wait,
+                    error=str(exc),
+                )
+                time.sleep(wait)
+            except APIStatusError as exc:
+                if exc.status_code >= 500 and attempt < MAX_API_RETRIES - 1:
+                    wait = BACKOFF_BASE ** (attempt + 1)
+                    logger.warning(
+                        "Claude API retry",
+                        attempt=attempt + 1,
+                        wait=wait,
+                        error=str(exc),
+                    )
+                    time.sleep(wait)
+                    continue
+                raise
 
     def extract(
         self,
@@ -31,6 +76,15 @@ class ClaudeExtractor(BaseExtractor):
             schema_json=schema_json,
             chunk_text=chunk_text,
         )
+        hint_lines = [
+            f"- {field_name}: {FIELD_HINTS[field_name]}"
+            for field_name in schema.model_fields
+            if field_name in FIELD_HINTS
+        ]
+        if hint_lines:
+            user_prompt = (
+                f"{user_prompt}\n\nField-specific guidance:\n" + "\n".join(hint_lines)
+            )
 
         logger.info(
             "Calling Claude for extraction",
@@ -39,7 +93,7 @@ class ClaudeExtractor(BaseExtractor):
             kind=extraction_kind,
         )
 
-        message = self._client.messages.create(
+        message = self._call_with_retry(
             model=self._model,
             max_tokens=2048,
             system=SYSTEM_PROMPT,
@@ -48,13 +102,7 @@ class ClaudeExtractor(BaseExtractor):
 
         response_text = message.content[0].text
 
-        # Parse JSON from response — handle markdown code blocks
-        json_text = response_text.strip()
-        if json_text.startswith("```"):
-            # Strip markdown code fence
-            lines = json_text.split("\n")
-            lines = [line for line in lines if not line.strip().startswith("```")]
-            json_text = "\n".join(lines)
+        json_text = _extract_json(response_text)
 
         try:
             raw_data = json.loads(json_text)
@@ -65,14 +113,20 @@ class ClaudeExtractor(BaseExtractor):
             )
             return []
 
-        # Validate against schema
+        if isinstance(raw_data, dict) and "data" in raw_data:
+            field_data = raw_data["data"]
+            confidence_data = raw_data.get("confidence", {})
+        else:
+            field_data = raw_data
+            confidence_data = {}
+
         try:
-            parsed = schema.model_validate(raw_data)
+            parsed = schema.model_validate(field_data)
         except Exception:
             logger.warning(
                 "Claude response failed schema validation",
                 schema=schema.__name__,
-                raw_data=raw_data,
+                raw_data=field_data,
             )
             return []
 
@@ -80,12 +134,15 @@ class ClaudeExtractor(BaseExtractor):
         results: list[ExtractionResult] = []
         for field_name, value in parsed.model_dump().items():
             if value is not None:
+                confidence = confidence_data.get(field_name)
+                if confidence is not None:
+                    confidence = float(confidence)
                 results.append(
                     ExtractionResult(
                         field_name=field_name,
                         field_value=value,
                         extraction_kind=extraction_kind,
-                        confidence=None,
+                        confidence=confidence,
                     )
                 )
 

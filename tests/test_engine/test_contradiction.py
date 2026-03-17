@@ -209,3 +209,61 @@ async def test_consistency_status_updated(
     )
     for ext in exts:
         assert ext.cross_source_consistency == ConsistencyStatus.INCONSISTENT
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_near_zero_values_not_flagged(
+    db_session: AsyncSession, sync_session: Session
+):
+    company_id = await _setup_with_extractions(
+        db_session,
+        [
+            {
+                "field_name": "stated_fee_rate",
+                "value": 0.000001,
+                "kind": ExtractionKind.CLAIM,
+            },
+            {
+                "field_name": "effective_fee_rate",
+                "value": 0.0,
+                "kind": ExtractionKind.FACT,
+            },
+        ],
+    )
+
+    from src.engine.contradiction import ContradictionDetector
+
+    detector = ContradictionDetector()
+    contradictions = detector.detect_contradictions(sync_session, company_id)
+    sync_session.commit()
+
+    assert contradictions == []
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_small_absolute_difference_not_flagged(
+    db_session: AsyncSession, sync_session: Session
+):
+    company_id = await _setup_with_extractions(
+        db_session,
+        [
+            {
+                "field_name": "stated_revenue",
+                "value": 50,
+                "kind": ExtractionKind.CLAIM,
+            },
+            {
+                "field_name": "annual_revenue",
+                "value": 10,
+                "kind": ExtractionKind.FACT,
+            },
+        ],
+    )
+
+    from src.engine.contradiction import ContradictionDetector
+
+    detector = ContradictionDetector()
+    contradictions = detector.detect_contradictions(sync_session, company_id)
+    sync_session.commit()
+
+    assert contradictions == []

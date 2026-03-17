@@ -25,8 +25,8 @@ class Company(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     notes: Mapped[str | None] = mapped_column(sa.Text, nullable=True)
 
     # Relationships
-    documents = relationship("Document", back_populates="company", lazy="select")
-    extractions = relationship("Extraction", back_populates="company", lazy="select")
+    documents = relationship("Document", back_populates="company", lazy="noload")
+    extractions = relationship("Extraction", back_populates="company", lazy="noload")
 
     __table_args__ = (
         sa.Index("ix_companies_status", "status"),

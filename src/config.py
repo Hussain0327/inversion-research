@@ -1,4 +1,4 @@
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     MINIO_BUCKET: str = "inversion-documents"
     MINIO_USE_SSL: bool = False
 
+    # App
+    LOG_LEVEL: str = "INFO"
+    ENVIRONMENT: str = "development"
+    ALLOWED_ORIGINS: str = "http://localhost:3000"
+
     # LLM
     ANTHROPIC_API_KEY: str = ""
     LLM_PROVIDER: str = "claude"
@@ -28,10 +33,6 @@ class Settings(BaseSettings):
     # Job Queue
     CELERY_BROKER_URL: str = "redis://localhost:6379/0"
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/1"
-
-    # App
-    LOG_LEVEL: str = "INFO"
-    ENVIRONMENT: str = "development"
 
     @field_validator("DATABASE_URL")
     @classmethod
@@ -47,9 +48,15 @@ class Settings(BaseSettings):
             raise ValueError("DATABASE_URL_SYNC must use psycopg2 driver")
         return v
 
+    @model_validator(mode="after")
+    def validate_api_key(self) -> "Settings":
+        if not self.ANTHROPIC_API_KEY and self.ENVIRONMENT == "production":
+            raise ValueError("ANTHROPIC_API_KEY must be set in production")
+        return self
+
     @property
     def is_dev(self) -> bool:
-        return self.ENVIRONMENT == "development"
+        return self.ENVIRONMENT in {"development", "test"}
 
 
 settings = Settings()

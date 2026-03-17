@@ -1,4 +1,5 @@
 import hashlib
+import re
 import uuid as uuid_mod
 from collections.abc import AsyncIterator
 from uuid import UUID
@@ -9,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_db, get_storage
+from src.api.pagination import load_cursor_or_400
 from src.api.schemas.common import PaginatedResponse
 from src.api.schemas.document import DocumentResponse, DocumentUploadResponse
 from src.models.company import Company
@@ -23,6 +25,7 @@ logger = get_logger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["documents"])
 
 UPLOAD_CHUNK_SIZE = 64 * 1024  # 64 KB
+MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB
 
 
 async def _chunked_read(file: UploadFile) -> AsyncIterator[bytes]:
@@ -32,6 +35,12 @@ async def _chunked_read(file: UploadFile) -> AsyncIterator[bytes]:
         if not chunk:
             break
         yield chunk
+
+
+def _sanitize_filename(name: str) -> str:
+    stripped = name.split("/")[-1].split("\\")[-1]
+    sanitized = re.sub(r"[^\w.\-]", "_", stripped).lstrip(".")
+    return sanitized or "unnamed.pdf"
 
 
 @router.post(
@@ -58,11 +67,16 @@ async def upload_document(
     async for chunk in _chunked_read(file):
         hasher.update(chunk)
         file_size += len(chunk)
+        if file_size > MAX_FILE_SIZE:
+            raise HTTPException(
+                status_code=413,
+                detail="File exceeds maximum upload size of 100 MB",
+            )
     checksum = hasher.hexdigest()
 
     # Generate document ID upfront for deterministic storage key (Fix 6)
     document_id = uuid_mod.uuid4()
-    filename = file.filename or "unknown.pdf"
+    filename = _sanitize_filename(file.filename or "unknown.pdf")
     storage_key = f"{company_id}/{document_id}/1/{filename}"
     storage_uri = f"s3://{storage._bucket}/{storage_key}"
 
@@ -130,7 +144,7 @@ async def upload_document(
 async def list_documents(
     company_id: UUID,
     cursor: str | None = None,
-    limit: int = 50,
+    limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     query = (
@@ -140,12 +154,11 @@ async def list_documents(
     )
 
     if cursor is not None:
-        cursor_doc = await db.get(Document, UUID(cursor))
-        if cursor_doc:
-            query = query.where(
-                sa.tuple_(Document.uploaded_at, Document.id)
-                < sa.tuple_(cursor_doc.uploaded_at, cursor_doc.id)
-            )
+        cursor_doc = await load_cursor_or_400(db, Document, cursor)
+        query = query.where(
+            sa.tuple_(Document.uploaded_at, Document.id)
+            < sa.tuple_(cursor_doc.uploaded_at, cursor_doc.id)
+        )
 
     query = query.limit(limit + 1)
     result = await db.execute(query)

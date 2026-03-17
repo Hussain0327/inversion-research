@@ -13,7 +13,10 @@ class ExtractionReview(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __tablename__ = "extraction_reviews"
 
     extraction_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), sa.ForeignKey("extractions.id"), nullable=False, index=True
+        UUID(as_uuid=True),
+        sa.ForeignKey("extractions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     review_status: Mapped[ReviewStatus] = mapped_column(
         sa.Enum(ReviewStatus, native_enum=True, name="reviewstatus",

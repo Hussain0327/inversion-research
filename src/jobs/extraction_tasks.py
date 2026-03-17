@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlalchemy import select
 
@@ -15,11 +16,20 @@ from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
 
+CHUNK_BATCH_SIZE = 50
 
-@celery_app.task(name="src.jobs.extraction_tasks.extract_document", bind=True, max_retries=3)
+
+@celery_app.task(
+    name="src.jobs.extraction_tasks.extract_document",
+    bind=True,
+    max_retries=3,
+    soft_time_limit=600,
+    time_limit=660,
+)
 def extract_document(self, job_id: str, document_id: str) -> dict:
     """Extract structured data from all chunks of a document using LLM."""
     job = None
+    document_uuid = UUID(document_id)
     with get_sync_session() as session:
         try:
             job = session.get(Job, job_id)
@@ -33,7 +43,7 @@ def extract_document(self, job_id: str, document_id: str) -> dict:
             session.commit()
 
             # Set document to EXTRACTING
-            document = session.get(Document, document_id)
+            document = session.get(Document, document_uuid)
             if document is None:
                 raise ValueError(f"Document {document_id} not found")
 
@@ -46,45 +56,65 @@ def extract_document(self, job_id: str, document_id: str) -> dict:
             if not schema_pairs:
                 logger.warning("No extraction schemas for doc_type", doc_type=doc_type)
 
-            # Load chunks
-            chunks = list(
-                session.execute(
-                    select(DocumentChunk)
-                    .where(DocumentChunk.document_id == document_id)
-                    .order_by(DocumentChunk.page_number, DocumentChunk.chunk_index)
-                )
-                .scalars()
-                .all()
-            )
-
             # Create extractor
             from src.extraction.claude_extractor import ClaudeExtractor
 
             extractor = ClaudeExtractor()
             extraction_count = 0
 
-            for chunk in chunks:
-                for schema_class, extraction_kind in schema_pairs:
-                    results = extractor.extract(
-                        chunk_text=chunk.chunk_text,
-                        schema=schema_class,
-                        extraction_kind=extraction_kind.value,
+            offset = 0
+            while True:
+                chunk_batch = list(
+                    session.execute(
+                        select(DocumentChunk)
+                        .where(DocumentChunk.document_id == document_uuid)
+                        .order_by(DocumentChunk.page_number, DocumentChunk.chunk_index)
+                        .offset(offset)
+                        .limit(CHUNK_BATCH_SIZE)
                     )
-                    for result in results:
-                        extraction = Extraction(
-                            chunk_id=chunk.id,
-                            company_id=document.company_id,
-                            field_name=result.field_name,
-                            field_value={"value": result.field_value},
-                            extraction_kind=extraction_kind,
-                            extraction_method=f"{settings.EXTRACTION_MODEL}-schema-v1",
-                            model_used=settings.EXTRACTION_MODEL,
-                            confidence=result.confidence,
-                        )
-                        session.add(extraction)
-                        extraction_count += 1
+                    .scalars()
+                    .all()
+                )
+                if not chunk_batch:
+                    break
 
-            session.flush()
+                for chunk in chunk_batch:
+                    for schema_class, extraction_kind in schema_pairs:
+                        results = extractor.extract(
+                            chunk_text=chunk.chunk_text,
+                            schema=schema_class,
+                            extraction_kind=extraction_kind.value,
+                        )
+                        for result in results:
+                            existing_extraction = (
+                                session.execute(
+                                    select(Extraction).where(
+                                        Extraction.chunk_id == chunk.id,
+                                        Extraction.field_name == result.field_name,
+                                        Extraction.extraction_kind == extraction_kind,
+                                    )
+                                )
+                                .scalars()
+                                .first()
+                            )
+                            if existing_extraction is not None:
+                                continue
+
+                            extraction = Extraction(
+                                chunk_id=chunk.id,
+                                company_id=document.company_id,
+                                field_name=result.field_name,
+                                field_value={"value": result.field_value},
+                                extraction_kind=extraction_kind,
+                                extraction_method=f"{settings.EXTRACTION_MODEL}-schema-v1",
+                                model_used=settings.EXTRACTION_MODEL,
+                                confidence=result.confidence,
+                            )
+                            session.add(extraction)
+                            extraction_count += 1
+
+                session.flush()
+                offset += CHUNK_BATCH_SIZE
 
             # Mark document as EXTRACTED
             document.processing_status = ProcessingStatus.EXTRACTED
@@ -93,26 +123,58 @@ def extract_document(self, job_id: str, document_id: str) -> dict:
             session.commit()
 
             # Chain: dispatch scorecard + contradictions
-            scorecard_job = Job(
-                job_type=JobType.RECOMPUTE_SCORECARD,
-                target_id=document.company_id,
-                status=JobStatus.QUEUED,
-                parent_job_id=job_id,
+            scorecard_job = (
+                session.execute(
+                    select(Job).where(
+                        Job.job_type == JobType.RECOMPUTE_SCORECARD,
+                        Job.target_id == document.company_id,
+                        Job.parent_job_id == job.id,
+                    )
+                )
+                .scalars()
+                .first()
             )
-            contradiction_job = Job(
-                job_type=JobType.RUN_CONTRADICTIONS,
-                target_id=document.company_id,
-                status=JobStatus.QUEUED,
-                parent_job_id=job_id,
+            contradiction_job = (
+                session.execute(
+                    select(Job).where(
+                        Job.job_type == JobType.RUN_CONTRADICTIONS,
+                        Job.target_id == document.company_id,
+                        Job.parent_job_id == job.id,
+                    )
+                )
+                .scalars()
+                .first()
             )
-            session.add(scorecard_job)
-            session.add(contradiction_job)
+            dispatch_scorecard = False
+            dispatch_contradictions = False
+            if scorecard_job is None:
+                scorecard_job = Job(
+                    job_type=JobType.RECOMPUTE_SCORECARD,
+                    target_id=document.company_id,
+                    status=JobStatus.QUEUED,
+                    parent_job_id=job.id,
+                )
+                session.add(scorecard_job)
+                dispatch_scorecard = True
+            if contradiction_job is None:
+                contradiction_job = Job(
+                    job_type=JobType.RUN_CONTRADICTIONS,
+                    target_id=document.company_id,
+                    status=JobStatus.QUEUED,
+                    parent_job_id=job.id,
+                )
+                session.add(contradiction_job)
+                dispatch_contradictions = True
             session.commit()
 
             from src.jobs.engine_tasks import recompute_scorecard, run_contradictions
 
-            recompute_scorecard.delay(str(scorecard_job.id), str(document.company_id))
-            run_contradictions.delay(str(contradiction_job.id), str(document.company_id))
+            if dispatch_scorecard:
+                recompute_scorecard.delay(str(scorecard_job.id), str(document.company_id))
+            if dispatch_contradictions:
+                run_contradictions.delay(
+                    str(contradiction_job.id), str(document.company_id)
+                )
 
             logger.info(
                 "Extraction job completed",
@@ -136,10 +198,15 @@ def extract_document(self, job_id: str, document_id: str) -> dict:
                 session.commit()
 
                 if job.status == JobStatus.FAILED:
-                    document = session.get(Document, document_id)
+                    document = session.get(Document, document_uuid)
                     if document:
                         document.processing_status = ProcessingStatus.FAILED
                         session.commit()
 
             logger.error("Extraction job failed", document_id=document_id, error=str(exc))
-            raise self.retry(exc=exc, countdown=60)
+            if self.request.retries < self.max_retries:
+                raise self.retry(
+                    exc=exc,
+                    countdown=60 * (2 ** self.request.retries),
+                )
+            raise

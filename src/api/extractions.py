@@ -1,11 +1,12 @@
 from uuid import UUID
 
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, get_db
+from src.api.pagination import load_cursor_or_400
 from src.api.schemas.chunk import ChunkResponse
 from src.api.schemas.common import PaginatedResponse
 from src.api.schemas.extraction import (
@@ -29,7 +30,7 @@ router = APIRouter(prefix="/api/v1", tags=["extractions"])
 async def list_chunks(
     document_id: UUID,
     cursor: str | None = None,
-    limit: int = 50,
+    limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     query = (
@@ -39,20 +40,19 @@ async def list_chunks(
     )
 
     if cursor is not None:
-        cursor_chunk = await db.get(DocumentChunk, UUID(cursor))
-        if cursor_chunk:
-            query = query.where(
-                sa.tuple_(
-                    DocumentChunk.page_number,
-                    DocumentChunk.chunk_index,
-                    DocumentChunk.id,
-                )
-                > sa.tuple_(
-                    cursor_chunk.page_number,
-                    cursor_chunk.chunk_index,
-                    cursor_chunk.id,
-                )
+        cursor_chunk = await load_cursor_or_400(db, DocumentChunk, cursor)
+        query = query.where(
+            sa.tuple_(
+                DocumentChunk.page_number,
+                DocumentChunk.chunk_index,
+                DocumentChunk.id,
             )
+            > sa.tuple_(
+                cursor_chunk.page_number,
+                cursor_chunk.chunk_index,
+                cursor_chunk.id,
+            )
+        )
 
     query = query.limit(limit + 1)
     result = await db.execute(query)
@@ -83,7 +83,7 @@ async def list_extractions(
     field_name: str | None = None,
     validation_status: ValidationStatus | None = None,
     cursor: str | None = None,
-    limit: int = 50,
+    limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     query = (
@@ -100,12 +100,11 @@ async def list_extractions(
         query = query.where(Extraction.validation_status == validation_status)
 
     if cursor is not None:
-        cursor_ext = await db.get(Extraction, UUID(cursor))
-        if cursor_ext:
-            query = query.where(
-                sa.tuple_(Extraction.extracted_at, Extraction.id)
-                < sa.tuple_(cursor_ext.extracted_at, cursor_ext.id)
-            )
+        cursor_ext = await load_cursor_or_400(db, Extraction, cursor)
+        query = query.where(
+            sa.tuple_(Extraction.extracted_at, Extraction.id)
+            < sa.tuple_(cursor_ext.extracted_at, cursor_ext.id)
+        )
 
     query = query.limit(limit + 1)
     result = await db.execute(query)

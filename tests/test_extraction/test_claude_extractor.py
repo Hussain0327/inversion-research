@@ -69,6 +69,64 @@ class TestClaudeExtractor:
         )
         assert fee_result.field_value == 0.029
 
+    def test_extract_with_indented_code_fence(self):
+        inner = json.dumps({
+            "processor_name": "Stripe",
+            "monthly_volume": 5000000,
+            "effective_fee_rate": 0.029,
+            "interchange_rate": None,
+            "settlement_days": None,
+            "contract_duration_months": None,
+        })
+        extractor = self._make_extractor_with_mock(f"```json\n  {inner}\n```")
+
+        results = extractor.extract(
+            chunk_text="Stripe processes $5M/month at 2.9%.",
+            schema=ProcessorProfile,
+            extraction_kind="fact",
+        )
+
+        assert len(results) == 3
+
+    def test_extract_with_leading_whitespace_fence(self):
+        response = f"   ```json\n{json.dumps({'annual_revenue': 1000000, 'ebitda': None, 'ebitda_margin': None, 'revenue_growth_rate': None, 'customer_count': None, 'monthly_processing_volume': None})}\n```"
+        extractor = self._make_extractor_with_mock(response)
+
+        results = extractor.extract(
+            chunk_text="Revenue was $1M.",
+            schema=CompanyFinancials,
+            extraction_kind="fact",
+        )
+
+        assert len(results) == 1
+
+    def test_extract_with_confidence_wrapper(self):
+        response = json.dumps({
+            "data": {
+                "annual_revenue": 10000000,
+                "ebitda": None,
+                "ebitda_margin": 0.15,
+                "revenue_growth_rate": None,
+                "customer_count": None,
+                "monthly_processing_volume": None,
+            },
+            "confidence": {
+                "annual_revenue": 0.9,
+                "ebitda_margin": 0.7,
+            },
+        })
+        extractor = self._make_extractor_with_mock(response)
+
+        results = extractor.extract(
+            chunk_text="Revenue was $10M and EBITDA margin was 15%.",
+            schema=CompanyFinancials,
+            extraction_kind="fact",
+        )
+
+        confidence_by_field = {r.field_name: r.confidence for r in results}
+        assert confidence_by_field["annual_revenue"] == 0.9
+        assert confidence_by_field["ebitda_margin"] == 0.7
+
     def test_extract_invalid_json_returns_empty(self):
         extractor = self._make_extractor_with_mock("This is not JSON at all")
 
@@ -120,3 +178,22 @@ class TestClaudeExtractor:
         for r in results:
             assert isinstance(r, ExtractionResult)
             assert r.extraction_kind == "fact"
+
+    def test_extract_backward_compat_plain_json(self):
+        response = json.dumps({
+            "annual_revenue": 10000000,
+            "ebitda": None,
+            "ebitda_margin": 0.2,
+            "revenue_growth_rate": None,
+            "customer_count": None,
+            "monthly_processing_volume": None,
+        })
+        extractor = self._make_extractor_with_mock(response)
+
+        results = extractor.extract(
+            chunk_text="Revenue was $10M and margin was 20%.",
+            schema=CompanyFinancials,
+            extraction_kind="fact",
+        )
+
+        assert all(result.confidence is None for result in results)

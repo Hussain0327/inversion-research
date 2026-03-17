@@ -63,7 +63,8 @@ class EbitdaBridgeCalculator:
     def calculate_settlement_reduction(
         self, inputs: BridgeInputs, multiplier: Decimal
     ) -> Decimal:
-        """settlement_reduction = daily_float * days_saved * capital_rate * multiplier"""
+        """settlement_reduction =
+        daily_float * days_saved * capital_rate * multiplier"""
         return (
             inputs.daily_settlement_float
             * inputs.settlement_days_saved
@@ -74,7 +75,8 @@ class EbitdaBridgeCalculator:
     def calculate_fx_spread_savings(
         self, inputs: BridgeInputs, multiplier: Decimal
     ) -> Decimal:
-        """fx_spread_savings = (current - target spread) * cross_border_vol * 12 * multiplier"""
+        """fx_spread_savings = (current -
+        target spread) * cross_border_vol * 12 * multiplier"""
         spread_diff = inputs.current_fx_spread - inputs.target_fx_spread
         if spread_diff <= 0:
             return Decimal("0")
@@ -98,9 +100,7 @@ class EbitdaBridgeCalculator:
     ) -> Decimal:
         """working_capital_release = daily_float * days_saved * multiplier"""
         return (
-            inputs.daily_settlement_float
-            * inputs.settlement_days_saved
-            * multiplier
+            inputs.daily_settlement_float * inputs.settlement_days_saved * multiplier
         ).quantize(Decimal("0.01"))
 
     def compute_scenario(
@@ -119,8 +119,8 @@ class EbitdaBridgeCalculator:
         manual = self.calculate_manual_close_reduction(inputs, multiplier)
         working_capital = self.calculate_working_capital_release(inputs, multiplier)
 
-        # Total = sum of recurring items (working capital is one-time but included)
-        total = fee + settlement + fx + manual + working_capital
+        recurring = fee + settlement + fx + manual
+        total = recurring + working_capital
 
         scenario = BridgeScenario(
             company_id=company_id,
@@ -131,6 +131,7 @@ class EbitdaBridgeCalculator:
             fx_spread_savings=fx,
             manual_close_reduction=manual,
             working_capital_release=working_capital,
+            recurring_ebitda_impact=recurring,
             total_ebitda_impact=total,
             review_status=BridgeReviewStatus.DRAFT,
         )
