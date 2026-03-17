@@ -1,15 +1,17 @@
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Generator
+from contextlib import contextmanager
 from unittest.mock import AsyncMock
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.orm import Session, sessionmaker
 
 from src.api.deps import DEV_USER_EMAIL, DEV_USER_ID, get_db, get_storage
 from src.config import settings
@@ -17,12 +19,25 @@ from src.models import Base
 from src.models.user import User
 
 TEST_DB_URL = settings.DATABASE_URL.replace("/inversion_engine", "/inversion_engine_test")
+TEST_DB_URL_SYNC = settings.DATABASE_URL_SYNC.replace(
+    "/inversion_engine", "/inversion_engine_test"
+)
 
 _engine = create_async_engine(TEST_DB_URL, echo=False)
 _session_factory = async_sessionmaker(_engine, expire_on_commit=False)
 
+# Sync engine for test DB (used by engine tests that need sync sessions)
+_sync_engine = create_engine(TEST_DB_URL_SYNC, echo=False)
+_sync_session_factory = sessionmaker(_sync_engine, expire_on_commit=False)
+
 # All table names for truncation
 _TABLES = [
+    "bridge_scenario_evidence",
+    "bridge_scenarios",
+    "scorecard_evidence",
+    "scorecard_results",
+    "scorecard_runs",
+    "contradictions",
     "extraction_reviews",
     "extractions",
     "document_chunks",
@@ -31,6 +46,20 @@ _TABLES = [
     "companies",
     "users",
 ]
+
+
+@contextmanager
+def _test_sync_session() -> Generator[Session, None, None]:
+    """Sync session for the test database."""
+    session = _sync_session_factory()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
@@ -53,6 +82,7 @@ async def _setup_db():
     yield
 
     await _engine.dispose()
+    _sync_engine.dispose()
 
 
 @pytest_asyncio.fixture(loop_scope="session")
@@ -103,6 +133,25 @@ async def client(
         yield ac
 
     app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture(loop_scope="session")
+async def sync_session(_setup_db) -> Generator[Session, None, None]:
+    """Sync session for tests that need to call sync engine code."""
+    session = _sync_session_factory()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+def get_test_sync_session():
+    """Replacement for src.database.get_sync_session in tests."""
+    return _test_sync_session()
 
 
 def make_uuid() -> uuid.UUID:

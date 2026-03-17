@@ -20,6 +20,7 @@ celery_app.conf.update(
     task_routes={
         "src.jobs.parse_tasks.*": {"queue": "parsing"},
         "src.jobs.extraction_tasks.*": {"queue": "extraction"},
+        "src.jobs.engine_tasks.*": {"queue": "default"},
     },
     task_default_queue="default",
 )

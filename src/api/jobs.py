@@ -89,15 +89,38 @@ async def retry_job(
             detail=f"Job has reached maximum retry limit ({MAX_RETRIES})",
         )
 
+    # Bridge jobs cannot be retried — user must re-submit
+    if job.job_type == JobType.RUN_BRIDGE:
+        raise HTTPException(
+            status_code=400,
+            detail="Bridge jobs cannot be retried. Re-submit the bridge run instead.",
+        )
+
     job.status = JobStatus.QUEUED
     job.error_message = None
     await db.flush()
     await db.refresh(job)
 
-    # Fix 1: Dispatch Celery task after response (and DB commit)
+    # Dispatch Celery task after response (and DB commit)
     if job.job_type == JobType.PARSE_DOCUMENT:
         from src.jobs.parse_tasks import parse_document
 
         background_tasks.add_task(parse_document.delay, str(job.id), str(job.target_id))
+    elif job.job_type == JobType.EXTRACT_DOCUMENT:
+        from src.jobs.extraction_tasks import extract_document
+
+        background_tasks.add_task(extract_document.delay, str(job.id), str(job.target_id))
+    elif job.job_type == JobType.RECOMPUTE_SCORECARD:
+        from src.jobs.engine_tasks import recompute_scorecard
+
+        background_tasks.add_task(
+            recompute_scorecard.delay, str(job.id), str(job.target_id)
+        )
+    elif job.job_type == JobType.RUN_CONTRADICTIONS:
+        from src.jobs.engine_tasks import run_contradictions
+
+        background_tasks.add_task(
+            run_contradictions.delay, str(job.id), str(job.target_id)
+        )
 
     return job

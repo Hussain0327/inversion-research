@@ -5,10 +5,14 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from src.api.bridge import router as bridge_router
 from src.api.companies import router as companies_router
+from src.api.contradictions import router as contradictions_router
 from src.api.documents import router as documents_router
+from src.api.extractions import router as extractions_router
 from src.api.health import router as health_router
 from src.api.jobs import router as jobs_router
+from src.api.screener import router as screener_router
 from src.utils.logging import get_logger, setup_logging
 
 logger = get_logger(__name__)
@@ -44,7 +48,11 @@ app.add_middleware(
 app.include_router(health_router)
 app.include_router(companies_router)
 app.include_router(documents_router)
+app.include_router(extractions_router)
 app.include_router(jobs_router)
+app.include_router(screener_router)
+app.include_router(contradictions_router)
+app.include_router(bridge_router)
 
 
 @app.exception_handler(Exception)

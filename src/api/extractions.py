@@ -1,0 +1,169 @@
+from uuid import UUID
+
+import sqlalchemy as sa
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.deps import get_current_user, get_db
+from src.api.schemas.chunk import ChunkResponse
+from src.api.schemas.common import PaginatedResponse
+from src.api.schemas.extraction import (
+    ExtractionResponse,
+    ExtractionReviewCreate,
+    ExtractionReviewResponse,
+)
+from src.models.chunk import DocumentChunk
+from src.models.enums import ExtractionKind, ValidationStatus
+from src.models.extraction import Extraction
+from src.models.extraction_review import ExtractionReview
+from src.models.user import User
+
+router = APIRouter(prefix="/api/v1", tags=["extractions"])
+
+
+@router.get(
+    "/documents/{document_id}/chunks",
+    response_model=PaginatedResponse[ChunkResponse],
+)
+async def list_chunks(
+    document_id: UUID,
+    cursor: str | None = None,
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    query = (
+        select(DocumentChunk)
+        .where(DocumentChunk.document_id == document_id)
+        .order_by(DocumentChunk.page_number, DocumentChunk.chunk_index, DocumentChunk.id)
+    )
+
+    if cursor is not None:
+        cursor_chunk = await db.get(DocumentChunk, UUID(cursor))
+        if cursor_chunk:
+            query = query.where(
+                sa.tuple_(
+                    DocumentChunk.page_number,
+                    DocumentChunk.chunk_index,
+                    DocumentChunk.id,
+                )
+                > sa.tuple_(
+                    cursor_chunk.page_number,
+                    cursor_chunk.chunk_index,
+                    cursor_chunk.id,
+                )
+            )
+
+    query = query.limit(limit + 1)
+    result = await db.execute(query)
+    chunks = list(result.scalars().all())
+
+    next_cursor = None
+    if len(chunks) > limit:
+        chunks = chunks[:limit]
+        next_cursor = str(chunks[-1].id)
+
+    count_query = (
+        select(func.count())
+        .select_from(DocumentChunk)
+        .where(DocumentChunk.document_id == document_id)
+    )
+    total = (await db.execute(count_query)).scalar()
+
+    return {"items": chunks, "next_cursor": next_cursor, "total": total}
+
+
+@router.get(
+    "/companies/{company_id}/extractions",
+    response_model=PaginatedResponse[ExtractionResponse],
+)
+async def list_extractions(
+    company_id: UUID,
+    kind: ExtractionKind | None = None,
+    field_name: str | None = None,
+    validation_status: ValidationStatus | None = None,
+    cursor: str | None = None,
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    query = (
+        select(Extraction)
+        .where(Extraction.company_id == company_id)
+        .order_by(Extraction.extracted_at.desc(), Extraction.id.desc())
+    )
+
+    if kind is not None:
+        query = query.where(Extraction.extraction_kind == kind)
+    if field_name is not None:
+        query = query.where(Extraction.field_name == field_name)
+    if validation_status is not None:
+        query = query.where(Extraction.validation_status == validation_status)
+
+    if cursor is not None:
+        cursor_ext = await db.get(Extraction, UUID(cursor))
+        if cursor_ext:
+            query = query.where(
+                sa.tuple_(Extraction.extracted_at, Extraction.id)
+                < sa.tuple_(cursor_ext.extracted_at, cursor_ext.id)
+            )
+
+    query = query.limit(limit + 1)
+    result = await db.execute(query)
+    extractions = list(result.scalars().all())
+
+    next_cursor = None
+    if len(extractions) > limit:
+        extractions = extractions[:limit]
+        next_cursor = str(extractions[-1].id)
+
+    count_query = select(func.count()).select_from(Extraction).where(
+        Extraction.company_id == company_id
+    )
+    if kind is not None:
+        count_query = count_query.where(Extraction.extraction_kind == kind)
+    if field_name is not None:
+        count_query = count_query.where(Extraction.field_name == field_name)
+    if validation_status is not None:
+        count_query = count_query.where(Extraction.validation_status == validation_status)
+    total = (await db.execute(count_query)).scalar()
+
+    return {"items": extractions, "next_cursor": next_cursor, "total": total}
+
+
+@router.post(
+    "/extractions/{extraction_id}/review",
+    response_model=ExtractionReviewResponse,
+    status_code=201,
+)
+async def review_extraction(
+    extraction_id: UUID,
+    body: ExtractionReviewCreate,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> ExtractionReview:
+    extraction = await db.get(Extraction, extraction_id)
+    if extraction is None:
+        raise HTTPException(status_code=404, detail="Extraction not found")
+
+    # Map review status to validation status
+    validation_map = {
+        "approved": ValidationStatus.VALIDATED,
+        "overridden": ValidationStatus.VALIDATED,
+        "rejected": ValidationStatus.REJECTED,
+    }
+    extraction.validation_status = validation_map.get(
+        body.review_status.value, ValidationStatus.PENDING
+    )
+
+    review = ExtractionReview(
+        extraction_id=extraction_id,
+        review_status=body.review_status,
+        approved_value=body.approved_value,
+        reviewed_by=user.id,
+        review_notes=body.review_notes,
+    )
+    db.add(review)
+    await db.flush()
+    await db.refresh(review)
+
+    return review

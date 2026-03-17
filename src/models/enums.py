@@ -81,3 +81,38 @@ class ReviewStatus(enum.StrEnum):
     APPROVED = "approved"
     OVERRIDDEN = "overridden"
     REJECTED = "rejected"
+
+
+class ContradictionType(enum.StrEnum):
+    VOLUME_MISMATCH = "volume_mismatch"
+    FEE_DISCREPANCY = "fee_discrepancy"
+    TERM_CONFLICT = "term_conflict"
+    GROWTH_INCONSISTENCY = "growth_inconsistency"
+    CUSTOMER_COUNT_MISMATCH = "customer_count_mismatch"
+    OTHER = "other"
+
+
+class ContradictionSeverity(enum.StrEnum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+
+class ContradictionReviewStatus(enum.StrEnum):
+    PENDING = "pending"
+    CONFIRMED = "confirmed"
+    DISMISSED = "dismissed"
+    RESOLVED = "resolved"
+
+
+class BridgeReviewStatus(enum.StrEnum):
+    DRAFT = "draft"
+    REVIEWED = "reviewed"
+    APPROVED = "approved"
+
+
+class ScenarioName(enum.StrEnum):
+    BASE = "base"
+    DOWNSIDE = "downside"
+    PARTIAL_ADOPTION = "partial_adoption"

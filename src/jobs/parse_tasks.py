@@ -11,10 +11,7 @@ logger = get_logger(__name__)
 
 @celery_app.task(name="src.jobs.parse_tasks.parse_document", bind=True, max_retries=3)
 def parse_document(self, job_id: str, document_id: str) -> dict:
-    """Skeleton parse task. Updates job status but does no actual parsing.
-    Real parsing logic (PyMuPDF + chunking) will be added in Week 2.
-    """
-    # Fix 3: Initialize job before try so except block can check it
+    """Parse a PDF document: download from S3, extract text/tables, create chunks."""
     job = None
     with get_sync_session() as session:
         try:
@@ -23,15 +20,26 @@ def parse_document(self, job_id: str, document_id: str) -> dict:
                 logger.error("Job not found", job_id=job_id)
                 return {"status": "error", "message": "Job not found"}
 
-            # Fix 13: Mark job as RUNNING (was staying PENDING)
             job.status = JobStatus.RUNNING
             job.started_at = datetime.now(UTC)
             job.attempts += 1
             session.commit()
 
-            logger.info("Parsing document (skeleton)", document_id=document_id, job_id=job_id)
+            # Set document to PARSING
+            from src.models.document import Document
 
-            # TODO: Week 2 — actual PDF parsing + chunking goes here
+            document = session.get(Document, document_id)
+            if document:
+                document.processing_status = ProcessingStatus.PARSING
+                session.commit()
+
+            logger.info("Parsing document", document_id=document_id, job_id=job_id)
+
+            # Run the actual PDF processing pipeline
+            from src.ingestion.document_processor import process_document
+
+            chunk_count = process_document(session, document_id)
+            session.commit()
 
             # Mark job as completed
             job.status = JobStatus.COMPLETED
@@ -39,23 +47,37 @@ def parse_document(self, job_id: str, document_id: str) -> dict:
             session.commit()
 
             # Update document processing status
-            from src.models.document import Document
-
             document = session.get(Document, document_id)
             if document:
                 document.processing_status = ProcessingStatus.PARSED
                 session.commit()
 
-            logger.info(
-                "Parse job completed (skeleton)", document_id=document_id, job_id=job_id
+            # Chain: dispatch extract_document job
+            from src.jobs.extraction_tasks import extract_document
+            from src.models.enums import JobType
+
+            extract_job = Job(
+                job_type=JobType.EXTRACT_DOCUMENT,
+                target_id=document_id,
+                status=JobStatus.QUEUED,
+                parent_job_id=job_id,
             )
-            return {"status": "completed", "document_id": document_id}
+            session.add(extract_job)
+            session.commit()
+
+            extract_document.delay(str(extract_job.id), document_id)
+
+            logger.info(
+                "Parse job completed",
+                document_id=document_id,
+                job_id=job_id,
+                chunk_count=chunk_count,
+            )
+            return {"status": "completed", "document_id": document_id, "chunk_count": chunk_count}
 
         except Exception as exc:
             session.rollback()
-            # Fix 3: Guard against NameError if job lookup failed
             if job is not None:
-                # Fix 13: Use RETRYING if we'll retry, FAILED if max retries exceeded
                 if self.request.retries < self.max_retries:
                     job.status = JobStatus.RETRYING
                 else:
@@ -63,7 +85,6 @@ def parse_document(self, job_id: str, document_id: str) -> dict:
                 job.error_message = str(exc)
                 session.commit()
 
-                # Also mark the document as FAILED on final failure
                 if job.status == JobStatus.FAILED:
                     from src.models.document import Document
 
