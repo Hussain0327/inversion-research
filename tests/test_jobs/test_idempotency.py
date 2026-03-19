@@ -69,13 +69,14 @@ async def test_parse_document_is_idempotent_for_extract_job_creation(
     finally:
         src.jobs.parse_tasks.get_sync_session = orig_get_sync
 
+    doc_id = document.id
     db_session.expire_all()
     jobs = list(
         (
             await db_session.execute(
                 select(Job).where(
                     Job.job_type == JobType.EXTRACT_DOCUMENT,
-                    Job.target_id == document.id,
+                    Job.target_id == doc_id,
                 )
             )
         )
@@ -167,11 +168,12 @@ async def test_extract_document_is_idempotent_for_extractions(
         src.jobs.engine_tasks.recompute_scorecard = orig_sc
         src.jobs.engine_tasks.run_contradictions = orig_ct
 
+    company_id = company.id
     db_session.expire_all()
     extractions = list(
         (
             await db_session.execute(
-                select(Extraction).where(Extraction.company_id == company.id)
+                select(Extraction).where(Extraction.company_id == company_id)
             )
         )
         .scalars()
@@ -182,7 +184,7 @@ async def test_extract_document_is_idempotent_for_extractions(
             await db_session.execute(
                 select(Job).where(
                     Job.job_type == JobType.RECOMPUTE_SCORECARD,
-                    Job.target_id == company.id,
+                    Job.target_id == company_id,
                 )
             )
         )
@@ -194,7 +196,7 @@ async def test_extract_document_is_idempotent_for_extractions(
             await db_session.execute(
                 select(Job).where(
                     Job.job_type == JobType.RUN_CONTRADICTIONS,
-                    Job.target_id == company.id,
+                    Job.target_id == company_id,
                 )
             )
         )

@@ -1,3 +1,5 @@
+"""Job management endpoints."""
+
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -25,6 +27,18 @@ async def list_jobs(
     limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    """Lists jobs with optional type and status filters.
+
+    Args:
+        job_type: Optional job type filter.
+        status: Optional job status filter.
+        cursor: Optional pagination cursor.
+        limit: Maximum number of items to return.
+        db: Async database session.
+
+    Returns:
+        Paginated response with job items, next cursor, and total count.
+    """
     query = select(Job).order_by(Job.queued_at.desc(), Job.id.desc())
 
     if job_type is not None:
@@ -64,6 +78,18 @@ async def get_job(
     job_id: UUID,
     db: AsyncSession = Depends(get_db),
 ) -> Job:
+    """Retrieves a single job by ID.
+
+    Args:
+        job_id: UUID of the job.
+        db: Async database session.
+
+    Returns:
+        The requested job.
+
+    Raises:
+        HTTPException: If job not found.
+    """
     job = await db.get(Job, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")
@@ -76,6 +102,20 @@ async def retry_job(
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ) -> Job:
+    """Retries a failed job by re-queuing it.
+
+    Args:
+        job_id: UUID of the job to retry.
+        background_tasks: FastAPI background task runner.
+        db: Async database session.
+
+    Returns:
+        The updated job record.
+
+    Raises:
+        HTTPException: If job not found, not failed, exceeded retry limit,
+            or is a bridge job.
+    """
     job = await db.get(Job, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Job not found")

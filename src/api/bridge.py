@@ -1,3 +1,5 @@
+"""EBITDA bridge scenario endpoints."""
+
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -30,7 +32,21 @@ async def run_bridge(
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
 ) -> Job:
-    """Run an EBITDA bridge scenario via Celery."""
+    """Queues an EBITDA bridge scenario computation via Celery.
+
+    Args:
+        request: The incoming HTTP request (used for rate limiting).
+        company_id: UUID of the company.
+        body: Bridge run parameters including scenario name and assumptions.
+        background_tasks: FastAPI background task runner.
+        db: Async database session.
+
+    Returns:
+        The created job record.
+
+    Raises:
+        HTTPException: If company not found.
+    """
     company = await db.get(Company, company_id)
     if company is None or company.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Company not found")
@@ -67,6 +83,17 @@ async def list_scenarios(
     limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    """Lists bridge scenarios for a company with cursor-based pagination.
+
+    Args:
+        company_id: UUID of the company.
+        cursor: Optional pagination cursor.
+        limit: Maximum number of items to return.
+        db: Async database session.
+
+    Returns:
+        Paginated response with scenario items, next cursor, and total count.
+    """
     query = (
         select(BridgeScenario)
         .where(BridgeScenario.company_id == company_id)
@@ -110,6 +137,20 @@ async def review_bridge(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> BridgeScenario:
+    """Submits a human review for a bridge scenario.
+
+    Args:
+        scenario_id: UUID of the bridge scenario.
+        body: Review details including status and optional notes.
+        db: Async database session.
+        user: The authenticated reviewer.
+
+    Returns:
+        The updated bridge scenario.
+
+    Raises:
+        HTTPException: If scenario not found.
+    """
     scenario = await db.get(BridgeScenario, scenario_id)
     if scenario is None:
         raise HTTPException(status_code=404, detail="Bridge scenario not found")

@@ -1,3 +1,5 @@
+"""Celery application configuration and task discovery."""
+
 from types import SimpleNamespace
 
 try:

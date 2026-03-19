@@ -1,3 +1,5 @@
+"""Deterministic thesis-fit scoring engine."""
+
 import uuid
 from dataclasses import dataclass
 
@@ -45,6 +47,15 @@ class ScreenerConfig:
 
 
 def _safe_get_value(field_value, default=None):
+    """Extracts a scalar value from a field that may be wrapped in a dict.
+
+    Args:
+        field_value: Raw field value, possibly ``{"value": x}``.
+        default: Fallback if the value is None.
+
+    Returns:
+        The unwrapped scalar value or default.
+    """
     if isinstance(field_value, dict):
         return field_value.get("value", default)
     if field_value is None:
@@ -165,6 +176,9 @@ class ThesisScreener:
         """Score based on payment/finance costs as % of revenue.
 
         Higher fee rates = higher thesis fit (more room for improvement).
+
+        Returns:
+            A tuple of (score, evidence_extraction_ids) or (None, []) if no data.
         """
         fee_exts = by_field.get("effective_fee_rate", [])
         if not fee_exts:
@@ -186,7 +200,11 @@ class ThesisScreener:
     def _score_cross_border_exposure(
         self, by_field: dict[str, list[Extraction]]
     ) -> tuple[float | None, list[uuid.UUID]]:
-        """Higher cross-border % = higher thesis fit."""
+        """Higher cross-border % = higher thesis fit.
+
+        Returns:
+            A tuple of (score, evidence_extraction_ids) or (None, []) if no data.
+        """
         exts = by_field.get("cross_border_percentage", [])
         if not exts:
             return None, []
@@ -203,7 +221,11 @@ class ThesisScreener:
     def _score_processor_concentration(
         self, by_field: dict[str, list[Extraction]]
     ) -> tuple[float | None, list[uuid.UUID]]:
-        """Single processor dependency = higher thesis fit (renegotiation leverage)."""
+        """Single processor dependency = higher thesis fit (renegotiation leverage).
+
+        Returns:
+            A tuple of (score, evidence_extraction_ids) or (None, []) if no data.
+        """
         name_exts = by_field.get("processor_name", [])
         if not name_exts:
             return None, []
@@ -225,7 +247,11 @@ class ThesisScreener:
     def _score_settlement_lag(
         self, by_field: dict[str, list[Extraction]]
     ) -> tuple[float | None, list[uuid.UUID]]:
-        """Longer settlement days = higher thesis fit (more room for improvement)."""
+        """Longer settlement days = higher thesis fit (more room for improvement).
+
+        Returns:
+            A tuple of (score, evidence_extraction_ids) or (None, []) if no data.
+        """
         exts = by_field.get("settlement_days", []) + by_field.get("settlement_lag_days", [])
         if not exts:
             return None, []
@@ -242,7 +268,11 @@ class ThesisScreener:
     def _score_reconciliation_burden(
         self, by_field: dict[str, list[Extraction]]
     ) -> tuple[float | None, list[uuid.UUID]]:
-        """Higher manual reconciliation burden = higher thesis fit."""
+        """Higher manual reconciliation burden = higher thesis fit.
+
+        Returns:
+            A tuple of (score, evidence_extraction_ids) or (None, []) if no data.
+        """
         exts = by_field.get("data_export_readiness", [])
         if not exts:
             return None, []
@@ -267,7 +297,11 @@ class ThesisScreener:
     def _score_erp_data_readiness(
         self, by_field: dict[str, list[Extraction]]
     ) -> tuple[float | None, list[uuid.UUID]]:
-        """Better ERP integration = higher thesis fit (easier to implement)."""
+        """Better ERP integration = higher thesis fit (easier to implement).
+
+        Returns:
+            A tuple of (score, evidence_extraction_ids) or (None, []) if no data.
+        """
         api_exts = by_field.get("integration_api_available", [])
         name_exts = by_field.get("erp_system_name", [])
 

@@ -146,9 +146,23 @@ def upgrade() -> None:
         sa.Column("claim_extraction_id", sa.UUID(), nullable=False),
         sa.Column("evidence_extraction_id", sa.UUID(), nullable=False),
         sa.Column("contradiction_type", sa.String(length=255), nullable=False),
-        sa.Column("severity", contradictionseverity, nullable=False),
+        sa.Column(
+            "severity",
+            sa.Enum(
+                "low", "medium", "high", "critical",
+                name="contradictionseverity", create_constraint=False,
+            ),
+            nullable=False,
+        ),
         sa.Column("description", sa.Text(), nullable=False),
-        sa.Column("review_status", contradictionreviewstatus, nullable=False),
+        sa.Column(
+            "review_status",
+            sa.Enum(
+                "pending", "confirmed", "dismissed", "resolved",
+                name="contradictionreviewstatus", create_constraint=False,
+            ),
+            nullable=False,
+        ),
         sa.Column("reviewed_by", sa.String(length=255), nullable=True),
         sa.Column("review_notes", sa.Text(), nullable=True),
         sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=True),
@@ -233,7 +247,14 @@ def upgrade() -> None:
             nullable=False,
             server_default="0",
         ),
-        sa.Column("review_status", bridgereviewstatus, nullable=False),
+        sa.Column(
+            "review_status",
+            sa.Enum(
+                "draft", "reviewed", "approved",
+                name="bridgereviewstatus", create_constraint=False,
+            ),
+            nullable=False,
+        ),
         sa.Column("reviewed_by", sa.String(length=255), nullable=True),
         sa.Column("review_notes", sa.Text(), nullable=True),
         sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=True),

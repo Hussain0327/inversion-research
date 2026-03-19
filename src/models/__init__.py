@@ -2,6 +2,7 @@
 from src.models.base import Base
 from src.models.bridge import BridgeScenario
 from src.models.bridge_evidence import BridgeScenarioEvidence
+from src.models.chat import ChatMessage, ChatSession
 from src.models.chunk import DocumentChunk
 from src.models.company import Company
 from src.models.contradiction import Contradiction
@@ -17,6 +18,8 @@ __all__ = [
     "Base",
     "BridgeScenario",
     "BridgeScenarioEvidence",
+    "ChatMessage",
+    "ChatSession",
     "Company",
     "Contradiction",
     "Document",

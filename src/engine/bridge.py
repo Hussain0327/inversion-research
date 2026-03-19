@@ -1,3 +1,5 @@
+"""EBITDA bridge financial model calculator."""
+
 import uuid
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -52,7 +54,15 @@ class EbitdaBridgeCalculator:
     def calculate_fee_compression(
         self, inputs: BridgeInputs, multiplier: Decimal
     ) -> Decimal:
-        """fee_compression = (current - target fee) * volume * 12 * multiplier"""
+        """Calculates annual savings from fee rate reduction.
+
+        Args:
+            inputs: Bridge calculation inputs.
+            multiplier: Scenario multiplier (1.0 for base case).
+
+        Returns:
+            Annual fee compression savings as a Decimal.
+        """
         fee_diff = inputs.current_fee_rate - inputs.target_fee_rate
         if fee_diff <= 0:
             return Decimal("0")
@@ -63,8 +73,15 @@ class EbitdaBridgeCalculator:
     def calculate_settlement_reduction(
         self, inputs: BridgeInputs, multiplier: Decimal
     ) -> Decimal:
-        """settlement_reduction =
-        daily_float * days_saved * capital_rate * multiplier"""
+        """Calculates savings from reducing settlement float.
+
+        Args:
+            inputs: Bridge calculation inputs.
+            multiplier: Scenario multiplier.
+
+        Returns:
+            Settlement reduction savings as a Decimal.
+        """
         return (
             inputs.daily_settlement_float
             * inputs.settlement_days_saved
@@ -75,8 +92,15 @@ class EbitdaBridgeCalculator:
     def calculate_fx_spread_savings(
         self, inputs: BridgeInputs, multiplier: Decimal
     ) -> Decimal:
-        """fx_spread_savings = (current -
-        target spread) * cross_border_vol * 12 * multiplier"""
+        """Calculates annual savings from FX spread reduction.
+
+        Args:
+            inputs: Bridge calculation inputs.
+            multiplier: Scenario multiplier.
+
+        Returns:
+            FX spread savings as a Decimal.
+        """
         spread_diff = inputs.current_fx_spread - inputs.target_fx_spread
         if spread_diff <= 0:
             return Decimal("0")
@@ -87,7 +111,15 @@ class EbitdaBridgeCalculator:
     def calculate_manual_close_reduction(
         self, inputs: BridgeInputs, multiplier: Decimal
     ) -> Decimal:
-        """manual_close_reduction = fte * cost * automation_pct * multiplier"""
+        """Calculates savings from automating manual reconciliation.
+
+        Args:
+            inputs: Bridge calculation inputs.
+            multiplier: Scenario multiplier.
+
+        Returns:
+            Manual close reduction savings as a Decimal.
+        """
         return (
             inputs.reconciliation_fte
             * inputs.fte_annual_cost
@@ -98,7 +130,15 @@ class EbitdaBridgeCalculator:
     def calculate_working_capital_release(
         self, inputs: BridgeInputs, multiplier: Decimal
     ) -> Decimal:
-        """working_capital_release = daily_float * days_saved * multiplier"""
+        """Calculates one-time working capital released from faster settlement.
+
+        Args:
+            inputs: Bridge calculation inputs.
+            multiplier: Scenario multiplier.
+
+        Returns:
+            Working capital release as a Decimal.
+        """
         return (
             inputs.daily_settlement_float * inputs.settlement_days_saved * multiplier
         ).quantize(Decimal("0.01"))
@@ -110,7 +150,20 @@ class EbitdaBridgeCalculator:
         scenario_name: str,
         inputs: BridgeInputs,
     ) -> BridgeScenario:
-        """Compute and persist a bridge scenario."""
+        """Computes and persists a full bridge scenario with evidence links.
+
+        Runs all five bridge calculations, sums recurring and total impacts,
+        and creates evidence links from extraction IDs.
+
+        Args:
+            session: Sync database session.
+            company_id: UUID of the company.
+            scenario_name: Name of the scenario (base, downside, etc.).
+            inputs: Bridge calculation inputs with evidence mappings.
+
+        Returns:
+            The persisted bridge scenario record.
+        """
         multiplier = SCENARIO_MULTIPLIERS.get(scenario_name, Decimal("1.0"))
 
         fee = self.calculate_fee_compression(inputs, multiplier)

@@ -32,6 +32,8 @@ _sync_session_factory = sessionmaker(_sync_engine, expire_on_commit=False)
 
 # All table names for truncation
 _TABLES = [
+    "chat_messages",
+    "chat_sessions",
     "bridge_scenario_evidence",
     "bridge_scenarios",
     "scorecard_evidence",

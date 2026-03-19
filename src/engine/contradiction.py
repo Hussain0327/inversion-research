@@ -1,3 +1,5 @@
+"""Contradiction detection engine for claim-vs-fact analysis."""
+
 import uuid
 
 from sqlalchemy import select
@@ -52,6 +54,15 @@ RATE_ABSOLUTE_THRESHOLD = 0.001
 
 
 def _safe_get_value(field_value, default=None):
+    """Extracts a scalar value from a field that may be wrapped in a dict.
+
+    Args:
+        field_value: Raw field value, possibly ``{"value": x}``.
+        default: Fallback if the value is None.
+
+    Returns:
+        The unwrapped scalar value or default.
+    """
     if isinstance(field_value, dict):
         return field_value.get("value", default)
     if field_value is None:
@@ -196,7 +207,21 @@ class ContradictionDetector:
         field_a: str,
         field_b: str,
     ) -> dict | None:
-        """Compare numeric values and determine severity."""
+        """Compares two numeric values and determines contradiction severity.
+
+        Uses percentage-based thresholds with separate logic for financial
+        fields and rate fields.
+
+        Args:
+            val_a: First numeric value.
+            val_b: Second numeric value.
+            field_a: Name of the first field.
+            field_b: Name of the second field.
+
+        Returns:
+            A dict with type, severity, and description if contradictory,
+            or None if the values are within tolerance.
+        """
         if val_b == 0 and val_a == 0:
             return None
 

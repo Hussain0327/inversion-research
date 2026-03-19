@@ -1,3 +1,5 @@
+"""Structured logging configuration using structlog."""
+
 import logging
 import sys
 
@@ -7,6 +9,11 @@ from src.config import settings
 
 
 def setup_logging() -> None:
+    """Configures structured logging for the application.
+
+    Sets up structlog with console rendering in development and JSON
+    rendering in production. Quiets noisy library loggers.
+    """
     shared_processors: list[structlog.types.Processor] = [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_log_level,
@@ -52,4 +59,12 @@ def setup_logging() -> None:
 
 
 def get_logger(name: str) -> structlog.stdlib.BoundLogger:
+    """Returns a named structlog logger.
+
+    Args:
+        name: Logger name, typically ``__name__``.
+
+    Returns:
+        A bound structlog logger instance.
+    """
     return structlog.get_logger(name)

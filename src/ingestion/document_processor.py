@@ -1,3 +1,5 @@
+"""Orchestrates PDF download, parsing, and chunk creation."""
+
 import uuid
 
 import boto3

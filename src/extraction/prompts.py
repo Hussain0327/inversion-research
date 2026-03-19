@@ -1,3 +1,5 @@
+"""Prompt templates and field hints for LLM-based extraction."""
+
 SYSTEM_PROMPT = """You are a financial data extraction specialist for a private equity firm.
 Your task is to extract structured financial data from document chunks.
 
@@ -34,14 +36,14 @@ Use null for missing fields. Confidence may omit fields that are null.
 
 FIELD_HINTS = {
     "annual_revenue": "Use the most recent full-year revenue figure stated in the text.",
-    "ebitda": "Use reported EBITDA, adjusted EBITDA, or a clearly equivalent metric only if stated explicitly.",
+    "ebitda": "Use reported EBITDA or adjusted EBITDA only if stated explicitly.",
     "ebitda_margin": "Return EBITDA margin in decimal form, such as 0.15 for 15%.",
     "revenue_growth_rate": "Return the stated growth rate in decimal form.",
     "customer_count": "Use the latest explicitly stated customer or merchant count.",
     "monthly_processing_volume": "Use the monthly processing or payment volume stated in the text.",
     "processor_name": "Return the named processor, acquirer, or payment partner.",
     "monthly_volume": "Use the monthly processor volume for the processor relationship.",
-    "effective_fee_rate": "Use the blended fee rate in decimal form, or calculate only if the text explicitly gives the required components.",
+    "effective_fee_rate": "Use the blended fee rate in decimal form.",
     "interchange_rate": "Return interchange as a decimal when it is explicitly stated.",
     "settlement_days": "Look for settlement timing such as T+2 and convert to days.",
     "contract_duration_months": "Use the stated contract term in months.",

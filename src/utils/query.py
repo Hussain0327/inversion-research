@@ -1,3 +1,5 @@
+"""Reusable SQLAlchemy query helpers."""
+
 from sqlalchemy import Select
 
 

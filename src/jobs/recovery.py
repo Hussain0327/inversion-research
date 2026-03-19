@@ -1,3 +1,5 @@
+"""Stuck job recovery via periodic Celery beat task."""
+
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
@@ -13,7 +15,16 @@ logger = get_logger(__name__)
 
 
 def recover_stuck_jobs(session: Session, stuck_threshold_minutes: int = 30) -> int:
-    """Reset jobs stuck in RUNNING state for longer than the threshold."""
+    """Resets jobs stuck in RUNNING state beyond the threshold.
+
+    Args:
+        session: Sync database session.
+        stuck_threshold_minutes: Minutes after which a running job is
+            considered stuck.
+
+    Returns:
+        The number of jobs recovered.
+    """
     cutoff = datetime.now(UTC) - timedelta(minutes=stuck_threshold_minutes)
     stuck_jobs = list(
         session.execute(
@@ -35,6 +46,15 @@ def recover_stuck_jobs(session: Session, stuck_threshold_minutes: int = 30) -> i
 
 @celery_app.task(name="src.jobs.recovery.recover_stuck_jobs_task")
 def recover_stuck_jobs_task(stuck_threshold_minutes: int = 30) -> dict:
+    """Celery beat task wrapper for stuck job recovery.
+
+    Args:
+        stuck_threshold_minutes: Minutes after which a running job is
+            considered stuck.
+
+    Returns:
+        Dict with the number of recovered jobs.
+    """
     with get_sync_session() as session:
         recovered = recover_stuck_jobs(
             session,

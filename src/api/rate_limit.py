@@ -1,3 +1,5 @@
+"""Request rate limiting configuration."""
+
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 

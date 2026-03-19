@@ -1,3 +1,5 @@
+"""PDF text and table extraction using PyMuPDF and pdfplumber."""
+
 from dataclasses import dataclass
 
 import fitz
@@ -26,7 +28,14 @@ class PdfParser:
     """Extracts text and tables from PDF bytes."""
 
     def parse_with_pymupdf(self, pdf_bytes: bytes) -> list[PageContent]:
-        """Extract text per page using PyMuPDF (fitz)."""
+        """Extracts text per page using PyMuPDF.
+
+        Args:
+            pdf_bytes: Raw PDF file contents.
+
+        Returns:
+            A list of PageContent objects, one per page.
+        """
         pages: list[PageContent] = []
         doc = fitz.open(stream=pdf_bytes, filetype="pdf")
         try:
@@ -40,7 +49,14 @@ class PdfParser:
         return pages
 
     def extract_tables_pdfplumber(self, pdf_bytes: bytes) -> dict[int, list[TableData]]:
-        """Extract tables per page using pdfplumber. Returns {page_number: [TableData]}."""
+        """Extracts tables per page using pdfplumber.
+
+        Args:
+            pdf_bytes: Raw PDF file contents.
+
+        Returns:
+            A dict mapping page numbers to lists of TableData objects.
+        """
         tables_by_page: dict[int, list[TableData]] = {}
         import io
 

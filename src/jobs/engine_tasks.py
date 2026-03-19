@@ -1,3 +1,5 @@
+"""Celery tasks for scorecard, contradiction, and bridge computations."""
+
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -14,7 +16,15 @@ logger = get_logger(__name__)
     name="src.jobs.engine_tasks.recompute_scorecard", bind=True, max_retries=3
 )
 def recompute_scorecard(self, job_id: str, company_id: str) -> dict:
-    """Recompute the thesis-fit scorecard for a company."""
+    """Recomputes the thesis-fit scorecard for a company.
+
+    Args:
+        job_id: UUID string of the tracking job.
+        company_id: UUID string of the company.
+
+    Returns:
+        Dict with status, company_id, and overall_score.
+    """
     job = None
     company_uuid = UUID(company_id)
     with get_sync_session() as session:
@@ -72,7 +82,15 @@ def recompute_scorecard(self, job_id: str, company_id: str) -> dict:
     name="src.jobs.engine_tasks.run_contradictions", bind=True, max_retries=3
 )
 def run_contradictions(self, job_id: str, company_id: str) -> dict:
-    """Detect contradictions between claims and facts for a company."""
+    """Detects contradictions between claims and facts for a company.
+
+    Args:
+        job_id: UUID string of the tracking job.
+        company_id: UUID string of the company.
+
+    Returns:
+        Dict with status, company_id, and contradictions_found count.
+    """
     job = None
     company_uuid = UUID(company_id)
     with get_sync_session() as session:
@@ -130,7 +148,20 @@ def run_contradictions(self, job_id: str, company_id: str) -> dict:
 
 @celery_app.task(name="src.jobs.engine_tasks.run_bridge", bind=True, max_retries=3)
 def run_bridge(self, job_id: str, company_id: str, scenario_name: str, assumptions: dict) -> dict:
-    """Compute an EBITDA bridge scenario for a company."""
+    """Computes an EBITDA bridge scenario for a company.
+
+    Builds BridgeInputs from the assumptions dict and delegates to
+    the EbitdaBridgeCalculator.
+
+    Args:
+        job_id: UUID string of the tracking job.
+        company_id: UUID string of the company.
+        scenario_name: Name of the scenario (base, downside, etc.).
+        assumptions: Dict of financial assumption parameters.
+
+    Returns:
+        Dict with status, company_id, scenario_name, and total_ebitda_impact.
+    """
     job = None
     company_uuid = UUID(company_id)
     with get_sync_session() as session:

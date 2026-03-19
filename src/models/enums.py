@@ -116,3 +116,9 @@ class ScenarioName(enum.StrEnum):
     BASE = "base"
     DOWNSIDE = "downside"
     PARTIAL_ADOPTION = "partial_adoption"
+
+
+class ChatRole(enum.StrEnum):
+    USER = "user"
+    ASSISTANT = "assistant"
+    SYSTEM = "system"

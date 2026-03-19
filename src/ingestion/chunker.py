@@ -1,3 +1,5 @@
+"""Document chunking for parsed PDF pages and tables."""
+
 from dataclasses import dataclass
 
 from src.ingestion.pdf_parser import PageContent, TableData

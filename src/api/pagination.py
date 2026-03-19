@@ -1,3 +1,5 @@
+"""Cursor-based pagination utilities."""
+
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -9,6 +11,19 @@ async def load_cursor_or_400(
     model,
     cursor: str,
 ):
+    """Loads a cursor object or raises HTTP 400.
+
+    Args:
+        db: Async database session.
+        model: The SQLAlchemy model class to look up.
+        cursor: UUID string for the cursor position.
+
+    Returns:
+        The model instance at the cursor position.
+
+    Raises:
+        HTTPException: If cursor format is invalid or cursor not found.
+    """
     try:
         cursor_uuid = UUID(cursor)
     except ValueError as exc:

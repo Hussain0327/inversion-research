@@ -9,8 +9,8 @@ from src.models.enums import ContradictionReviewStatus, ContradictionSeverity
 class ContradictionResponse(BaseModel):
     id: UUID = Field(description="Unique contradiction identifier")
     company_id: UUID = Field(description="Owning company identifier")
-    claim_extraction_id: UUID | None = Field(description="Claim extraction linked to the contradiction")
-    evidence_extraction_id: UUID | None = Field(description="Evidence extraction linked to the contradiction")
+    claim_extraction_id: UUID | None = Field(description="Claim extraction ID")
+    evidence_extraction_id: UUID | None = Field(description="Evidence extraction ID")
     contradiction_type: str = Field(description="Contradiction category")
     severity: ContradictionSeverity = Field(description="Contradiction severity")
     description: str = Field(description="Human-readable contradiction summary")
@@ -24,5 +24,5 @@ class ContradictionResponse(BaseModel):
 
 
 class ContradictionReviewCreate(BaseModel):
-    review_status: ContradictionReviewStatus = Field(description="Updated contradiction review status")
+    review_status: ContradictionReviewStatus = Field(description="Updated review status")
     review_notes: str | None = Field(default=None, description="Review notes")

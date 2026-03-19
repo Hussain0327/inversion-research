@@ -1,3 +1,5 @@
+"""Contradiction listing and review endpoints."""
+
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -29,6 +31,19 @@ async def list_contradictions(
     limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    """Lists contradictions for a company with optional filters.
+
+    Args:
+        company_id: UUID of the company.
+        severity: Optional severity filter.
+        review_status: Optional review status filter.
+        cursor: Optional pagination cursor.
+        limit: Maximum number of items to return.
+        db: Async database session.
+
+    Returns:
+        Paginated response with contradiction items, next cursor, and total count.
+    """
     query = (
         select(Contradiction)
         .where(Contradiction.company_id == company_id)
@@ -81,6 +96,20 @@ async def review_contradiction(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> Contradiction:
+    """Submits a human review for a contradiction.
+
+    Args:
+        contradiction_id: UUID of the contradiction.
+        body: Review details including status and optional notes.
+        db: Async database session.
+        user: The authenticated reviewer.
+
+    Returns:
+        The updated contradiction record.
+
+    Raises:
+        HTTPException: If contradiction not found.
+    """
     contradiction = await db.get(Contradiction, contradiction_id)
     if contradiction is None:
         raise HTTPException(status_code=404, detail="Contradiction not found")

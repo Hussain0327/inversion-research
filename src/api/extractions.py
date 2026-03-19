@@ -1,3 +1,5 @@
+"""Extraction and chunk browsing endpoints."""
+
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -33,6 +35,17 @@ async def list_chunks(
     limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    """Lists document chunks with cursor-based pagination.
+
+    Args:
+        document_id: UUID of the parent document.
+        cursor: Optional pagination cursor.
+        limit: Maximum number of items to return.
+        db: Async database session.
+
+    Returns:
+        Paginated response with chunk items, next cursor, and total count.
+    """
     query = (
         select(DocumentChunk)
         .where(DocumentChunk.document_id == document_id)
@@ -86,6 +99,20 @@ async def list_extractions(
     limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    """Lists extractions for a company with optional filters.
+
+    Args:
+        company_id: UUID of the company.
+        kind: Optional extraction kind filter.
+        field_name: Optional field name filter.
+        validation_status: Optional validation status filter.
+        cursor: Optional pagination cursor.
+        limit: Maximum number of items to return.
+        db: Async database session.
+
+    Returns:
+        Paginated response with extraction items, next cursor, and total count.
+    """
     query = (
         select(Extraction)
         .where(Extraction.company_id == company_id)
@@ -129,6 +156,32 @@ async def list_extractions(
     return {"items": extractions, "next_cursor": next_cursor, "total": total}
 
 
+@router.get(
+    "/chunks/{chunk_id}",
+    response_model=ChunkResponse,
+)
+async def get_chunk(
+    chunk_id: UUID,
+    db: AsyncSession = Depends(get_db),
+) -> DocumentChunk:
+    """Retrieves a single document chunk by ID.
+
+    Args:
+        chunk_id: UUID of the chunk.
+        db: Async database session.
+
+    Returns:
+        The requested chunk.
+
+    Raises:
+        HTTPException: If chunk not found.
+    """
+    chunk = await db.get(DocumentChunk, chunk_id)
+    if chunk is None:
+        raise HTTPException(status_code=404, detail="Chunk not found")
+    return chunk
+
+
 @router.post(
     "/extractions/{extraction_id}/review",
     response_model=ExtractionReviewResponse,
@@ -140,6 +193,22 @@ async def review_extraction(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> ExtractionReview:
+    """Submits a human review for an extraction.
+
+    Updates the extraction's validation status and creates a review record.
+
+    Args:
+        extraction_id: UUID of the extraction to review.
+        body: Review details including status and optional notes.
+        db: Async database session.
+        user: The authenticated reviewer.
+
+    Returns:
+        The created review record.
+
+    Raises:
+        HTTPException: If extraction not found.
+    """
     extraction = await db.get(Extraction, extraction_id)
     if extraction is None:
         raise HTTPException(status_code=404, detail="Extraction not found")

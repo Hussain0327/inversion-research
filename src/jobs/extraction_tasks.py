@@ -1,3 +1,5 @@
+"""Celery task for LLM-based document extraction."""
+
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -27,7 +29,19 @@ CHUNK_BATCH_SIZE = 50
     time_limit=660,
 )
 def extract_document(self, job_id: str, document_id: str) -> dict:
-    """Extract structured data from all chunks of a document using LLM."""
+    """Extracts structured data from all chunks of a document using an LLM.
+
+    Iterates over chunks in batches, applies extraction schemas based on
+    document type, deduplicates results, and chains to scorecard and
+    contradiction tasks on completion.
+
+    Args:
+        job_id: UUID string of the tracking job.
+        document_id: UUID string of the document to extract.
+
+    Returns:
+        Dict with status, document_id, and extraction_count.
+    """
     job = None
     document_uuid = UUID(document_id)
     with get_sync_session() as session:

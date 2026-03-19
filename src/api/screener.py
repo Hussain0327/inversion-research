@@ -1,3 +1,5 @@
+"""Screener ranking and scorecard endpoints."""
+
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -17,7 +19,17 @@ router = APIRouter(prefix="/api/v1", tags=["screener"])
 async def get_rankings(
     db: AsyncSession = Depends(get_db),
 ) -> list[dict]:
-    """Get ranked scorecard across all companies (latest run per company)."""
+    """Returns ranked scorecards across all companies.
+
+    Uses each company's most recent scorecard run, sorted by overall
+    score descending.
+
+    Args:
+        db: Async database session.
+
+    Returns:
+        List of ranking entries with company name, score, and timestamp.
+    """
     # Subquery: latest run per company
     from sqlalchemy import func
 
@@ -60,7 +72,20 @@ async def get_scorecard(
     company_id: UUID,
     db: AsyncSession = Depends(get_db),
 ) -> ScorecardRun:
-    """Get the latest detailed scorecard for a company with evidence links."""
+    """Returns the latest detailed scorecard for a company.
+
+    Includes per-criterion results with evidence links.
+
+    Args:
+        company_id: UUID of the company.
+        db: Async database session.
+
+    Returns:
+        The most recent scorecard run with results.
+
+    Raises:
+        HTTPException: If no scorecard exists for the company.
+    """
     query = (
         select(ScorecardRun)
         .where(ScorecardRun.company_id == company_id)

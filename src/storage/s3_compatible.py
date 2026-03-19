@@ -1,3 +1,5 @@
+"""S3-compatible storage backend for MinIO and AWS S3."""
+
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 

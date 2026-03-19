@@ -1,3 +1,5 @@
+"""Claude-based structured data extractor."""
+
 import json
 import re
 import time
@@ -18,7 +20,14 @@ BACKOFF_BASE = 2.0
 
 
 def _extract_json(text: str) -> str:
-    """Extract JSON content from model output, including fenced responses."""
+    """Extracts JSON content from model output, including fenced responses.
+
+    Args:
+        text: Raw model output that may contain markdown fences.
+
+    Returns:
+        The extracted JSON string.
+    """
     stripped = text.strip()
     match = re.search(r"```(?:json)?\s*(.*?)```", stripped, re.DOTALL | re.IGNORECASE)
     if match:
@@ -30,12 +39,33 @@ class ClaudeExtractor(BaseExtractor):
     """Extraction using Anthropic Claude API (sync)."""
 
     def __init__(self, model: str | None = None):
+        """Initializes the Claude extractor.
+
+        Args:
+            model: Optional model override. Defaults to the configured
+                extraction model.
+
+        Raises:
+            RuntimeError: If ANTHROPIC_API_KEY is not configured.
+        """
         if not settings.ANTHROPIC_API_KEY:
             raise RuntimeError("ANTHROPIC_API_KEY is not configured")
         self._model = model or settings.EXTRACTION_MODEL
         self._client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
 
     def _call_with_retry(self, **kwargs):
+        """Calls the Claude API with exponential backoff on transient errors.
+
+        Args:
+            **kwargs: Arguments forwarded to ``messages.create``.
+
+        Returns:
+            The API response message.
+
+        Raises:
+            RateLimitError: If retries are exhausted on rate limits.
+            APIStatusError: If a non-retryable server error occurs.
+        """
         for attempt in range(MAX_API_RETRIES):
             try:
                 return self._client.messages.create(**kwargs)
@@ -69,6 +99,19 @@ class ClaudeExtractor(BaseExtractor):
         schema: type[BaseModel],
         extraction_kind: str,
     ) -> list[ExtractionResult]:
+        """Extracts structured data from a document chunk.
+
+        Sends the chunk text to Claude with the target schema, parses the
+        JSON response, and validates it against the Pydantic model.
+
+        Args:
+            chunk_text: The document chunk to extract from.
+            schema: Pydantic model defining the expected fields.
+            extraction_kind: The extraction category (e.g. ``"fact"``).
+
+        Returns:
+            A list of extraction results, one per non-null field found.
+        """
         schema_json = json.dumps(schema.model_json_schema(), indent=2)
 
         user_prompt = USER_PROMPT_TEMPLATE.format(

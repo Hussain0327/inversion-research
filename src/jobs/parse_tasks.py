@@ -1,3 +1,5 @@
+"""Celery task for PDF document parsing."""
+
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -14,7 +16,18 @@ logger = get_logger(__name__)
 
 @celery_app.task(name="src.jobs.parse_tasks.parse_document", bind=True, max_retries=3)
 def parse_document(self, job_id: str, document_id: str) -> dict:
-    """Parse a PDF document: download from S3, extract text/tables, create chunks."""
+    """Parses a PDF document: downloads from S3, extracts text and tables, creates chunks.
+
+    On success, chains to the extract_document task. On failure, retries
+    with exponential backoff up to max_retries times.
+
+    Args:
+        job_id: UUID string of the tracking job.
+        document_id: UUID string of the document to parse.
+
+    Returns:
+        Dict with status, document_id, and chunk_count.
+    """
     job = None
     document_uuid = UUID(document_id)
     with get_sync_session() as session:

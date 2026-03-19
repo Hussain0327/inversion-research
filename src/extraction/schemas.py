@@ -1,3 +1,5 @@
+"""Pydantic schemas for structured data extraction."""
+
 from pydantic import BaseModel
 
 from src.models.enums import DocType, ExtractionKind

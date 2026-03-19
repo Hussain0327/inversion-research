@@ -21,7 +21,7 @@ class ExtractionResponse(BaseModel):
     extraction_kind: ExtractionKind = Field(description="Extraction category")
     extraction_method: str = Field(description="Extraction method descriptor")
     validation_status: ValidationStatus = Field(description="Validation state")
-    cross_source_consistency: ConsistencyStatus = Field(description="Cross-source consistency state")
+    cross_source_consistency: ConsistencyStatus = Field(description="Cross-source consistency")
     confidence: float | None = Field(description="Model-reported confidence score")
     review_required: bool = Field(description="Whether analyst review is required")
     model_used: str = Field(description="Model identifier used for extraction")

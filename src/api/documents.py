@@ -1,3 +1,5 @@
+"""Document upload and listing endpoints."""
+
 import hashlib
 import re
 import uuid as uuid_mod
@@ -38,6 +40,14 @@ async def _chunked_read(file: UploadFile) -> AsyncIterator[bytes]:
 
 
 def _sanitize_filename(name: str) -> str:
+    """Sanitizes a filename by removing path components and unsafe characters.
+
+    Args:
+        name: Raw filename from the upload.
+
+    Returns:
+        A safe filename suitable for storage keys.
+    """
     stripped = name.split("/")[-1].split("\\")[-1]
     sanitized = re.sub(r"[^\w.\-]", "_", stripped).lstrip(".")
     return sanitized or "unnamed.pdf"
@@ -56,6 +66,22 @@ async def upload_document(
     db: AsyncSession = Depends(get_db),
     storage: BaseStorage = Depends(get_storage),
 ) -> dict:
+    """Uploads a PDF document, computes checksum, and queues a parse job.
+
+    Args:
+        company_id: UUID of the owning company.
+        file: The uploaded PDF file.
+        background_tasks: FastAPI background task runner.
+        doc_type: Classification of the document.
+        db: Async database session.
+        storage: Object storage backend.
+
+    Returns:
+        Dict with document_id, job_id, filename, and storage_uri.
+
+    Raises:
+        HTTPException: If company not found or file exceeds size limit.
+    """
     # Verify company exists
     company = await db.get(Company, company_id)
     if company is None or company.deleted_at is not None:
@@ -147,6 +173,17 @@ async def list_documents(
     limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    """Lists documents for a company with cursor-based pagination.
+
+    Args:
+        company_id: UUID of the company.
+        cursor: Optional pagination cursor.
+        limit: Maximum number of items to return.
+        db: Async database session.
+
+    Returns:
+        Paginated response with document items, next cursor, and total count.
+    """
     query = (
         select(Document)
         .where(Document.company_id == company_id, Document.deleted_at.is_(None))

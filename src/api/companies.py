@@ -1,3 +1,5 @@
+"""Company CRUD endpoints."""
+
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -19,6 +21,15 @@ async def create_company(
     payload: CompanyCreate,
     db: AsyncSession = Depends(get_db),
 ) -> Company:
+    """Creates a new company record.
+
+    Args:
+        payload: Company creation data.
+        db: Async database session.
+
+    Returns:
+        The newly created company.
+    """
     company = Company(**payload.model_dump())
     db.add(company)
     await db.flush()
@@ -32,6 +43,16 @@ async def list_companies(
     limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    """Lists companies with cursor-based pagination.
+
+    Args:
+        cursor: Optional pagination cursor.
+        limit: Maximum number of items to return.
+        db: Async database session.
+
+    Returns:
+        Paginated response with company items, next cursor, and total count.
+    """
     query = (
         select(Company)
         .where(Company.deleted_at.is_(None))
@@ -65,6 +86,18 @@ async def get_company(
     company_id: UUID,
     db: AsyncSession = Depends(get_db),
 ) -> Company:
+    """Retrieves a single company by ID.
+
+    Args:
+        company_id: UUID of the company.
+        db: Async database session.
+
+    Returns:
+        The requested company.
+
+    Raises:
+        HTTPException: If company not found or soft-deleted.
+    """
     company = await db.get(Company, company_id)
     if company is None or company.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Company not found")
@@ -77,6 +110,19 @@ async def update_company(
     payload: CompanyUpdate,
     db: AsyncSession = Depends(get_db),
 ) -> Company:
+    """Updates a company's fields.
+
+    Args:
+        company_id: UUID of the company.
+        payload: Fields to update.
+        db: Async database session.
+
+    Returns:
+        The updated company.
+
+    Raises:
+        HTTPException: If company not found or soft-deleted.
+    """
     company = await db.get(Company, company_id)
     if company is None or company.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Company not found")

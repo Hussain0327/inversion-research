@@ -1,3 +1,5 @@
+"""Database engine and session factory configuration."""
+
 from collections.abc import AsyncGenerator, Generator
 from contextlib import contextmanager
 
@@ -41,6 +43,13 @@ sync_session_factory = sessionmaker(
 
 
 async def get_async_session() -> AsyncGenerator[AsyncSession, None]:
+    """Yields an async database session with auto-commit.
+
+    Commits on success, rolls back on exception.
+
+    Yields:
+        An async SQLAlchemy session.
+    """
     async with async_session_factory() as session:
         try:
             yield session
@@ -52,6 +61,14 @@ async def get_async_session() -> AsyncGenerator[AsyncSession, None]:
 
 @contextmanager
 def get_sync_session() -> Generator[Session, None, None]:
+    """Yields a sync database session with auto-commit.
+
+    Commits on success, rolls back on exception, and closes the
+    session on exit.
+
+    Yields:
+        A sync SQLAlchemy session.
+    """
     session = sync_session_factory()
     try:
         yield session

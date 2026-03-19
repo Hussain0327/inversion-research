@@ -1,9 +1,18 @@
+"""Application settings loaded from environment variables."""
+
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    """Application configuration with environment variable binding.
+
+    Reads from ``.env`` files and validates database URLs and API keys.
+    """
+
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    )
 
     # Database
     DATABASE_URL: str = (
@@ -28,7 +37,8 @@ class Settings(BaseSettings):
     # LLM
     ANTHROPIC_API_KEY: str = ""
     LLM_PROVIDER: str = "claude"
-    EXTRACTION_MODEL: str = "claude-sonnet-4-20250514"
+    EXTRACTION_MODEL: str = "claude-sonnet-4-6"
+    CHAT_MODEL: str = "claude-sonnet-4-6"
 
     # Job Queue
     CELERY_BROKER_URL: str = "redis://localhost:6379/0"

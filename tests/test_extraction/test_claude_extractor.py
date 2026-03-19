@@ -89,7 +89,15 @@ class TestClaudeExtractor:
         assert len(results) == 3
 
     def test_extract_with_leading_whitespace_fence(self):
-        response = f"   ```json\n{json.dumps({'annual_revenue': 1000000, 'ebitda': None, 'ebitda_margin': None, 'revenue_growth_rate': None, 'customer_count': None, 'monthly_processing_volume': None})}\n```"
+        data = {
+            "annual_revenue": 1000000,
+            "ebitda": None,
+            "ebitda_margin": None,
+            "revenue_growth_rate": None,
+            "customer_count": None,
+            "monthly_processing_volume": None,
+        }
+        response = f"   ```json\n{json.dumps(data)}\n```"
         extractor = self._make_extractor_with_mock(response)
 
         results = extractor.extract(
