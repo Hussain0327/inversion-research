@@ -12,6 +12,7 @@ from src.api.deps import get_current_user, get_db
 from src.api.pagination import load_cursor_or_400
 from src.api.schemas.common import PaginatedResponse
 from src.api.schemas.contradiction import ContradictionResponse, ContradictionReviewCreate
+from src.models.company import Company
 from src.models.contradiction import Contradiction
 from src.models.enums import ContradictionReviewStatus, ContradictionSeverity
 from src.models.user import User
@@ -44,6 +45,10 @@ async def list_contradictions(
     Returns:
         Paginated response with contradiction items, next cursor, and total count.
     """
+    company = await db.get(Company, company_id)
+    if company is None or company.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Company not found")
+
     query = (
         select(Contradiction)
         .where(Contradiction.company_id == company_id)

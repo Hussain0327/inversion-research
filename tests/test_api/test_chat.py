@@ -83,7 +83,7 @@ async def test_list_chat_messages(client: AsyncClient, db_session: AsyncSession)
         db_session.add(msg)
     await db_session.commit()
 
-    resp = await client.get(f"/api/v1/chat/sessions/{session.id}/messages")
+    resp = await client.get(f"/api/v1/companies/{company.id}/chat/sessions/{session.id}/messages")
     assert resp.status_code == 200
     data = resp.json()
     assert data["total"] == 3
@@ -96,7 +96,11 @@ async def test_list_chat_messages(client: AsyncClient, db_session: AsyncSession)
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_list_messages_session_not_found(client: AsyncClient):
-    resp = await client.get(f"/api/v1/chat/sessions/{uuid.uuid4()}/messages")
+    fake_company = uuid.uuid4()
+    fake_session = uuid.uuid4()
+    resp = await client.get(
+        f"/api/v1/companies/{fake_company}/chat/sessions/{fake_session}/messages"
+    )
     assert resp.status_code == 404
 
 
@@ -125,7 +129,7 @@ async def test_send_chat_message(client: AsyncClient, db_session: AsyncSession):
         mock_cls.return_value = mock_instance
 
         resp = await client.post(
-            f"/api/v1/chat/sessions/{session.id}/messages",
+            f"/api/v1/companies/{company.id}/chat/sessions/{session.id}/messages",
             json={"content": "What is the company status?"},
         )
 
@@ -137,8 +141,10 @@ async def test_send_chat_message(client: AsyncClient, db_session: AsyncSession):
 
 @pytest.mark.asyncio(loop_scope="session")
 async def test_send_message_session_not_found(client: AsyncClient):
+    fake_company = uuid.uuid4()
+    fake_session = uuid.uuid4()
     resp = await client.post(
-        f"/api/v1/chat/sessions/{uuid.uuid4()}/messages",
+        f"/api/v1/companies/{fake_company}/chat/sessions/{fake_session}/messages",
         json={"content": "Hello"},
     )
     assert resp.status_code == 404
@@ -166,7 +172,7 @@ async def test_send_message_llm_error_returns_fallback(
         mock_cls.return_value = mock_instance
 
         resp = await client.post(
-            f"/api/v1/chat/sessions/{session.id}/messages",
+            f"/api/v1/companies/{company.id}/chat/sessions/{session.id}/messages",
             json={"content": "Help"},
         )
 

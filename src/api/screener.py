@@ -86,6 +86,10 @@ async def get_scorecard(
     Raises:
         HTTPException: If no scorecard exists for the company.
     """
+    company = await db.get(Company, company_id)
+    if company is None or company.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Company not found")
+
     query = (
         select(ScorecardRun)
         .where(ScorecardRun.company_id == company_id)

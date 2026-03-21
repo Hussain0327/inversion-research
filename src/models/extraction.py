@@ -62,6 +62,10 @@ class Extraction(Base, UUIDPrimaryKeyMixin, TimestampMixin):
             "confidence >= 0 AND confidence <= 1",
             name="confidence_range",
         ),
+        sa.UniqueConstraint(
+            "chunk_id", "field_name", "extraction_kind",
+            name="uq_extractions_chunk_field_kind",
+        ),
         sa.Index("ix_extractions_company_id_extraction_kind", "company_id", "extraction_kind"),
         sa.Index("ix_extractions_company_id_field_name", "company_id", "field_name"),
         sa.Index("ix_extractions_validation_status", "validation_status"),

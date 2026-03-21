@@ -3,16 +3,18 @@
 from uuid import UUID
 
 import sqlalchemy as sa
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_db
+from src.api.deps import get_current_user, get_db
 from src.api.pagination import load_cursor_or_400
+from src.api.rate_limit import limiter
 from src.api.schemas.common import PaginatedResponse
 from src.api.schemas.job import JobResponse
 from src.models.enums import JobStatus, JobType
 from src.models.job import Job
+from src.models.user import User
 
 router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
 
@@ -97,10 +99,13 @@ async def get_job(
 
 
 @router.post("/{job_id}/retry", response_model=JobResponse)
+@limiter.limit("5/minute")
 async def retry_job(
+    request: Request,
     job_id: UUID,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> Job:
     """Retries a failed job by re-queuing it.
 

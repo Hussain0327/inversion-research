@@ -7,11 +7,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_db
+from src.api.deps import get_current_user, get_db
 from src.api.pagination import load_cursor_or_400
 from src.api.schemas.common import PaginatedResponse
 from src.api.schemas.company import CompanyCreate, CompanyResponse, CompanyUpdate
 from src.models.company import Company
+from src.models.user import User
 
 router = APIRouter(prefix="/api/v1/companies", tags=["companies"])
 
@@ -20,6 +21,7 @@ router = APIRouter(prefix="/api/v1/companies", tags=["companies"])
 async def create_company(
     payload: CompanyCreate,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> Company:
     """Creates a new company record.
 
@@ -109,6 +111,7 @@ async def update_company(
     company_id: UUID,
     payload: CompanyUpdate,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> Company:
     """Updates a company's fields.
 

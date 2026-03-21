@@ -7,13 +7,28 @@ from pydantic import BaseModel, Field
 from src.models.enums import BridgeReviewStatus
 
 
+class BridgeAssumptions(BaseModel):
+    current_fee_rate: float = Field(default=0, ge=0, le=1)
+    target_fee_rate: float = Field(default=0, ge=0, le=1)
+    monthly_volume: float = Field(default=0, ge=0)
+    daily_settlement_float: float = Field(default=0, ge=0)
+    settlement_days_saved: float = Field(default=0, ge=0)
+    capital_rate: float = Field(default=0.05, ge=0, le=1)
+    current_fx_spread: float = Field(default=0, ge=0, le=1)
+    target_fx_spread: float = Field(default=0, ge=0, le=1)
+    monthly_cross_border_volume: float = Field(default=0, ge=0)
+    reconciliation_fte: float = Field(default=0, ge=0)
+    fte_annual_cost: float = Field(default=75000, ge=0)
+    automation_percentage: float = Field(default=0, ge=0, le=1)
+
+
 class BridgeRunRequest(BaseModel):
     scenario_name: str = Field(
         default="base",
         pattern=r"^(base|downside|partial_adoption)$",
         description="Scenario variant to compute",
     )
-    assumptions: dict = Field(description="Bridge model assumptions")
+    assumptions: BridgeAssumptions = Field(description="Bridge model assumptions")
 
 
 class BridgeScenarioResponse(BaseModel):

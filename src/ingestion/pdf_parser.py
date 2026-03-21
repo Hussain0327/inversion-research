@@ -37,7 +37,10 @@ class PdfParser:
             A list of PageContent objects, one per page.
         """
         pages: list[PageContent] = []
-        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        try:
+            doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        except Exception as exc:
+            raise ValueError(f"Failed to open PDF with PyMuPDF: {exc}") from exc
         try:
             for page_num in range(len(doc)):
                 page = doc[page_num]
@@ -60,7 +63,11 @@ class PdfParser:
         tables_by_page: dict[int, list[TableData]] = {}
         import io
 
-        with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+        try:
+            pdf_file = pdfplumber.open(io.BytesIO(pdf_bytes))
+        except Exception as exc:
+            raise ValueError(f"Failed to open PDF with pdfplumber: {exc}") from exc
+        with pdf_file as pdf:
             for page_num, page in enumerate(pdf.pages, start=1):
                 raw_tables = page.extract_tables()
                 if not raw_tables:

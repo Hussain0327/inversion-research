@@ -17,6 +17,7 @@ from src.api.schemas.extraction import (
     ExtractionReviewResponse,
 )
 from src.models.chunk import DocumentChunk
+from src.models.company import Company
 from src.models.enums import ExtractionKind, ValidationStatus
 from src.models.extraction import Extraction
 from src.models.extraction_review import ExtractionReview
@@ -113,6 +114,10 @@ async def list_extractions(
     Returns:
         Paginated response with extraction items, next cursor, and total count.
     """
+    company = await db.get(Company, company_id)
+    if company is None or company.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Company not found")
+
     query = (
         select(Extraction)
         .where(Extraction.company_id == company_id)

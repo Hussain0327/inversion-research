@@ -2,6 +2,7 @@
 
 import uuid
 
+import sqlalchemy as sa
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -79,11 +80,17 @@ class ContradictionDetector:
         """Run contradiction detection for a company.
 
         Algorithm:
-        1. Load all extractions for the company
-        2. Group by field_name
-        3. For comparable field pairs, compare claim values against fact values
-        4. Create Contradiction records with severity based on % difference
+        1. Clear existing contradictions for idempotent re-runs
+        2. Load all extractions for the company
+        3. Group by field_name
+        4. For comparable field pairs, compare claim values against fact values
+        5. Create Contradiction records with severity based on % difference
         """
+        # Clear old contradictions to prevent accumulation across runs
+        session.execute(
+            sa.delete(Contradiction).where(Contradiction.company_id == company_id)
+        )
+
         extractions = list(
             session.execute(
                 select(Extraction).where(Extraction.company_id == company_id)
@@ -137,6 +144,8 @@ class ContradictionDetector:
                 continue
             for i in range(len(fact_exts)):
                 for j in range(i + 1, len(fact_exts)):
+                    if fact_exts[i].chunk_id == fact_exts[j].chunk_id:
+                        continue  # Same source, not a contradiction
                     result = self._compare_extractions(
                         fact_exts[i], fact_exts[j], field_name, field_name
                     )

@@ -13,10 +13,15 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import Session, sessionmaker
 
-from src.api.deps import DEV_USER_EMAIL, DEV_USER_ID, get_db, get_storage
+from src.api.deps import get_current_user, get_db, get_storage
 from src.config import settings
 from src.models import Base
+from src.models.enums import UserRole
 from src.models.user import User
+
+# Test user constants
+TEST_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
+TEST_USER_EMAIL = "test@inversion.capital"
 
 TEST_DB_URL = settings.DATABASE_URL.replace("/inversion_engine", "/inversion_engine_test")
 TEST_DB_URL_SYNC = settings.DATABASE_URL_SYNC.replace(
@@ -91,9 +96,14 @@ async def _setup_db():
 async def db_session(_setup_db) -> AsyncGenerator[AsyncSession, None]:
     """Per-test session. Truncates all tables after each test."""
     async with _session_factory() as session:
-        # Seed dev user
-        dev_user = User(id=DEV_USER_ID, email=DEV_USER_EMAIL)
-        session.add(dev_user)
+        # Seed test user
+        test_user = User(
+            id=TEST_USER_ID,
+            email=TEST_USER_EMAIL,
+            role=UserRole.ADMIN,
+            hashed_password="not-a-real-hash",
+        )
+        session.add(test_user)
         await session.commit()
 
         yield session
@@ -127,8 +137,16 @@ async def client(
     async def override_get_storage():
         return mock_storage
 
+    async def override_get_current_user():
+        return User(
+            id=TEST_USER_ID,
+            email=TEST_USER_EMAIL,
+            role=UserRole.ADMIN,
+        )
+
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_storage] = override_get_storage
+    app.dependency_overrides[get_current_user] = override_get_current_user
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:

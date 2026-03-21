@@ -85,7 +85,7 @@ class EbitdaBridgeCalculator:
         return (
             inputs.daily_settlement_float
             * inputs.settlement_days_saved
-            * inputs.capital_rate
+            * (inputs.capital_rate / 365)
             * multiplier
         ).quantize(Decimal("0.01"))
 
@@ -164,7 +164,12 @@ class EbitdaBridgeCalculator:
         Returns:
             The persisted bridge scenario record.
         """
-        multiplier = SCENARIO_MULTIPLIERS.get(scenario_name, Decimal("1.0"))
+        multiplier = SCENARIO_MULTIPLIERS.get(scenario_name)
+        if multiplier is None:
+            raise ValueError(
+                f"Unknown scenario: {scenario_name}. "
+                f"Valid: {list(SCENARIO_MULTIPLIERS.keys())}"
+            )
 
         fee = self.calculate_fee_compression(inputs, multiplier)
         settlement = self.calculate_settlement_reduction(inputs, multiplier)

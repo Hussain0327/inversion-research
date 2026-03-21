@@ -2,7 +2,6 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import DEV_USER_ID
 from src.models.chunk import DocumentChunk
 from src.models.company import Company
 from src.models.document import Document
@@ -15,6 +14,7 @@ from src.models.enums import (
     ValidationStatus,
 )
 from src.models.extraction import Extraction
+from tests.conftest import TEST_USER_ID
 
 
 @pytest.mark.asyncio(loop_scope="session")
@@ -208,7 +208,7 @@ async def test_review_extraction(client: AsyncClient, db_session: AsyncSession):
     assert resp.status_code == 201
     data = resp.json()
     assert data["review_status"] == "approved"
-    assert data["reviewed_by"] == str(DEV_USER_ID)
+    assert data["reviewed_by"] == str(TEST_USER_ID)
 
     # Verify validation_status was updated
     await db_session.refresh(ext)

@@ -4,12 +4,13 @@ from uuid import UUID
 
 import anthropic
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_db
+from src.api.deps import get_current_user, get_db
 from src.api.pagination import load_cursor_or_400
+from src.api.rate_limit import limiter
 from src.api.schemas.chat import (
     ChatMessageCreate,
     ChatMessageResponse,
@@ -21,6 +22,7 @@ from src.config import settings
 from src.models.chat import ChatMessage, ChatSession
 from src.models.company import Company
 from src.models.enums import ChatRole
+from src.models.user import User
 from src.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -107,6 +109,7 @@ async def create_chat_session(
     company_id: UUID,
     body: ChatSessionCreate = ChatSessionCreate(),
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> ChatSession:
     """Creates a new chat session for a company.
 
@@ -199,10 +202,11 @@ async def list_chat_sessions(
 
 
 @router.get(
-    "/chat/sessions/{session_id}/messages",
+    "/companies/{company_id}/chat/sessions/{session_id}/messages",
     response_model=PaginatedResponse[ChatMessageResponse],
 )
 async def list_chat_messages(
+    company_id: UUID,
     session_id: UUID,
     cursor: str | None = None,
     limit: int = Query(default=200, ge=1, le=500),
@@ -224,6 +228,8 @@ async def list_chat_messages(
     """
     session = await db.get(ChatSession, session_id)
     if session is None:
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    if session.company_id != company_id:
         raise HTTPException(status_code=404, detail="Chat session not found")
 
     query = (
@@ -259,14 +265,18 @@ async def list_chat_messages(
 
 
 @router.post(
-    "/chat/sessions/{session_id}/messages",
+    "/companies/{company_id}/chat/sessions/{session_id}/messages",
     response_model=ChatMessageResponse,
     status_code=201,
 )
+@limiter.limit("20/minute")
 async def send_chat_message(
+    request: Request,
+    company_id: UUID,
     session_id: UUID,
     body: ChatMessageCreate,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> ChatMessage:
     """Sends a user message and returns the LLM assistant response.
 
@@ -287,6 +297,8 @@ async def send_chat_message(
     session = await db.get(ChatSession, session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Chat session not found")
+    if session.company_id != company_id:
+        raise HTTPException(status_code=404, detail="Chat session not found")
 
     # Save user message
     user_msg = ChatMessage(
@@ -297,14 +309,15 @@ async def send_chat_message(
     db.add(user_msg)
     await db.flush()
 
-    # Load full message history for LLM context
+    # Load recent message history for LLM context (last 50 messages)
     history_q = (
         select(ChatMessage)
         .where(ChatMessage.session_id == session_id)
-        .order_by(ChatMessage.created_at.asc(), ChatMessage.id.asc())
+        .order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc())
+        .limit(50)
     )
     result = await db.execute(history_q)
-    all_messages = list(result.scalars().all())
+    all_messages = list(reversed(result.scalars().all()))
 
     # Separate system messages (top-level param) from user/assistant messages
     system_prompt = "\n".join(

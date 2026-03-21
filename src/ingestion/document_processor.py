@@ -52,6 +52,8 @@ def process_document(session: Session, document_id: uuid.UUID) -> int:
 
     parser = PdfParser()
     pages = parser.parse_with_pymupdf(pdf_bytes)
+    if not pages:
+        raise ValueError(f"PDF has no extractable pages: document {document_id}")
     tables = parser.extract_tables_pdfplumber(pdf_bytes)
 
     chunker = Chunker()

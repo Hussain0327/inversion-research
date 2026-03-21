@@ -30,6 +30,9 @@ dependencies = [
     "pdfplumber>=0.11.0",
     # LLM (included now for interface definition)
     "anthropic>=0.39.0",
+    # Auth
+    "PyJWT>=2.8.0",
+    "passlib[bcrypt]>=1.7.4",
     # Dashboard
     "streamlit>=1.40.0",
     "httpx>=0.28.0",

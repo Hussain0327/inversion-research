@@ -150,9 +150,11 @@ class ClaudeExtractor(BaseExtractor):
         try:
             raw_data = json.loads(json_text)
         except json.JSONDecodeError:
-            logger.warning(
+            logger.error(
                 "Failed to parse Claude response as JSON",
-                response=response_text[:200],
+                response=response_text[:500],
+                schema=schema.__name__,
+                kind=extraction_kind,
             )
             return []
 
@@ -166,10 +168,11 @@ class ClaudeExtractor(BaseExtractor):
         try:
             parsed = schema.model_validate(field_data)
         except Exception:
-            logger.warning(
+            logger.error(
                 "Claude response failed schema validation",
                 schema=schema.__name__,
-                raw_data=field_data,
+                kind=extraction_kind,
+                raw_data=str(field_data)[:500],
             )
             return []
 
@@ -179,7 +182,10 @@ class ClaudeExtractor(BaseExtractor):
             if value is not None:
                 confidence = confidence_data.get(field_name)
                 if confidence is not None:
-                    confidence = float(confidence)
+                    try:
+                        confidence = max(0.0, min(1.0, float(confidence)))
+                    except (ValueError, TypeError):
+                        confidence = None
                 results.append(
                     ExtractionResult(
                         field_name=field_name,

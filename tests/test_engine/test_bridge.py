@@ -42,8 +42,8 @@ class TestBridgeCalculator:
 
     def test_settlement_reduction(self):
         result = self.calc.calculate_settlement_reduction(self.inputs, Decimal("1.0"))
-        # 200_000 * 3 * 0.05 * 1.0 = 30,000
-        assert result == Decimal("30000.00")
+        # 200_000 * 3 * (0.05 / 365) * 1.0 = 82.19 (annualized)
+        assert result == Decimal("82.19")
 
     def test_fx_spread_savings(self):
         result = self.calc.calculate_fx_spread_savings(self.inputs, Decimal("1.0"))
@@ -68,7 +68,7 @@ class TestBridgeCalculator:
         manual = self.calc.calculate_manual_close_reduction(self.inputs, m)
         wc = self.calc.calculate_working_capital_release(self.inputs, m)
         total = fee + settlement + fx + manual + wc
-        assert total == Decimal("1344000.00")
+        assert total == Decimal("1314082.19")
 
     def test_recurring_vs_total_split(self):
         m = Decimal("1.0")
@@ -81,8 +81,8 @@ class TestBridgeCalculator:
         recurring = fee + settlement + fx + manual
         total = recurring + wc
 
-        assert recurring == Decimal("744000.00")
-        assert total == Decimal("1344000.00")
+        assert recurring == Decimal("714082.19")
+        assert total == Decimal("1314082.19")
 
     def test_scenario_multipliers(self):
         assert SCENARIO_MULTIPLIERS[ScenarioName.BASE] == Decimal("1.0")

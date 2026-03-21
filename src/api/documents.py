@@ -7,18 +7,20 @@ from collections.abc import AsyncIterator
 from uuid import UUID
 
 import sqlalchemy as sa
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_db, get_storage
+from src.api.deps import get_current_user, get_db, get_storage
 from src.api.pagination import load_cursor_or_400
+from src.api.rate_limit import limiter
 from src.api.schemas.common import PaginatedResponse
 from src.api.schemas.document import DocumentResponse, DocumentUploadResponse
 from src.models.company import Company
 from src.models.document import Document
 from src.models.enums import DocType, JobStatus, JobType, ProcessingStatus
 from src.models.job import Job
+from src.models.user import User
 from src.storage.base import BaseStorage
 from src.utils.logging import get_logger
 
@@ -58,13 +60,16 @@ def _sanitize_filename(name: str) -> str:
     response_model=DocumentUploadResponse,
     status_code=201,
 )
+@limiter.limit("10/minute")
 async def upload_document(
+    request: Request,
     company_id: UUID,
     file: UploadFile,
     background_tasks: BackgroundTasks,
     doc_type: DocType = Query(default=DocType.OTHER),
     db: AsyncSession = Depends(get_db),
     storage: BaseStorage = Depends(get_storage),
+    user: User = Depends(get_current_user),
 ) -> dict:
     """Uploads a PDF document, computes checksum, and queues a parse job.
 

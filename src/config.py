@@ -40,6 +40,11 @@ class Settings(BaseSettings):
     EXTRACTION_MODEL: str = "claude-sonnet-4-6"
     CHAT_MODEL: str = "claude-sonnet-4-6"
 
+    # Auth
+    JWT_SECRET_KEY: str = "change-me-in-production"
+    JWT_ALGORITHM: str = "HS256"
+    JWT_EXPIRATION_HOURS: int = 24
+
     # Job Queue
     CELERY_BROKER_URL: str = "redis://localhost:6379/0"
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/1"

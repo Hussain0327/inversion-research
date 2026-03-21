@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from src.config import settings
 from src.database import get_sync_session
@@ -68,7 +69,7 @@ def extract_document(self, job_id: str, document_id: str) -> dict:
             doc_type = document.doc_type
             schema_pairs = DOC_TYPE_SCHEMAS.get(doc_type, [])
             if not schema_pairs:
-                logger.warning("No extraction schemas for doc_type", doc_type=doc_type)
+                logger.error("No extraction schemas for doc_type", doc_type=doc_type)
 
             # Create extractor
             from src.extraction.claude_extractor import ClaudeExtractor
@@ -100,20 +101,6 @@ def extract_document(self, job_id: str, document_id: str) -> dict:
                             extraction_kind=extraction_kind.value,
                         )
                         for result in results:
-                            existing_extraction = (
-                                session.execute(
-                                    select(Extraction).where(
-                                        Extraction.chunk_id == chunk.id,
-                                        Extraction.field_name == result.field_name,
-                                        Extraction.extraction_kind == extraction_kind,
-                                    )
-                                )
-                                .scalars()
-                                .first()
-                            )
-                            if existing_extraction is not None:
-                                continue
-
                             extraction = Extraction(
                                 chunk_id=chunk.id,
                                 company_id=document.company_id,
@@ -124,10 +111,17 @@ def extract_document(self, job_id: str, document_id: str) -> dict:
                                 model_used=settings.EXTRACTION_MODEL,
                                 confidence=result.confidence,
                             )
-                            session.add(extraction)
-                            extraction_count += 1
-
-                session.flush()
+                            try:
+                                session.add(extraction)
+                                session.flush()
+                                extraction_count += 1
+                            except IntegrityError:
+                                session.rollback()
+                                logger.info(
+                                    "Duplicate extraction skipped",
+                                    chunk_id=str(chunk.id),
+                                    field_name=result.field_name,
+                                )
                 offset += CHUNK_BATCH_SIZE
 
             # Mark document as EXTRACTED
@@ -221,6 +215,6 @@ def extract_document(self, job_id: str, document_id: str) -> dict:
             if self.request.retries < self.max_retries:
                 raise self.retry(
                     exc=exc,
-                    countdown=60 * (2 ** self.request.retries),
+                    countdown=60 * (2 ** min(self.request.retries, 4)),
                 )
             raise

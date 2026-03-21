@@ -1,19 +1,19 @@
 """FastAPI dependency injection providers."""
 
-import uuid
 from collections.abc import AsyncGenerator
+from uuid import UUID
 
-from fastapi import Depends, Request
-from sqlalchemy import select
+import jwt
+from fastapi import Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.config import settings
 from src.database import get_async_session
 from src.models.user import User
 from src.storage.base import BaseStorage
 
-# Hardcoded dev user ID — replaced with real auth later
-DEV_USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
-DEV_USER_EMAIL = "dev@inversion.capital"
+security = HTTPBearer()
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
@@ -38,23 +38,33 @@ async def get_storage(request: Request) -> BaseStorage:
     return request.app.state.storage
 
 
-async def get_current_user(db: AsyncSession = Depends(get_db)) -> User:
-    """Returns a hardcoded dev user for local development.
-
-    Auto-creates the dev user on first request. Replace with
-    JWT-based authentication before production deployment.
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Extracts and validates a JWT token, returning the authenticated user.
 
     Args:
+        credentials: Bearer token from the Authorization header.
         db: Async database session.
 
     Returns:
         The authenticated user record.
+
+    Raises:
+        HTTPException: If the token is invalid or the user is not found.
     """
-    result = await db.execute(select(User).where(User.id == DEV_USER_ID))
-    user = result.scalar_one_or_none()
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            settings.JWT_SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+        user_id = UUID(payload["sub"])
+    except (jwt.PyJWTError, KeyError, ValueError):
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+    user = await db.get(User, user_id)
     if user is None:
-        # Auto-create dev user on first request
-        user = User(id=DEV_USER_ID, email=DEV_USER_EMAIL)
-        db.add(user)
-        await db.flush()
+        raise HTTPException(status_code=401, detail="User not found")
     return user
